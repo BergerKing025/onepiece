@@ -242,3 +242,5 @@ input[type=date].field { min-height: 44px; }
 .filters .flab { margin-bottom: 4px; }
 
 .scrim.still, .scrim.still .sheet { animation: none; }
+
+.avatar img { object-position: 50% 35%; }

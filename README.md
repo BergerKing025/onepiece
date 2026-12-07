@@ -28,15 +28,20 @@ They are **not** uploaded anywhere, so they won't appear on another device by th
 Use **Settings > Copy backup** now and then (it includes your chapter edits too) (paste it into Notes), and **Restore backup** on a new phone.
 Deleting the home-screen app or clearing Safari website data erases the saved ratings, so keep a backup.
 
-## Adding images later
+## Adding images
 
-Drop JPEG files into the repo; no code changes needed.
+Upload picture files into the repo; no code changes needed. PNG, JPG, WEBP and GIF all work.
 
-- Volume covers: `images/volumes/vol-1.jpg`, `vol-2.jpg`, ... (portrait, roughly 2:3)
-- Characters: `images/characters/<name>.jpg`, where the name is lowercase with dashes, e.g. `luffy.jpg`, `gol-d-roger.jpg`, `charlotte-linlin.jpg`.
-  Square images work best. The exact file names are in `data.json` (`characters[].slug`).
+- **Characters:** put files in `images/characters/`. Capital letters, spaces, underscores, dashes and punctuation don't matter, so `LUFFY.png`, `luffy.jpg` and `Gol D. Roger.png` all work.
+  A file matches a character when the character's name appears in the file name, so alternate names are fine: `ARAMAKI_RYOKUGYU.png` shows on Ryokugyu, `ALBER_KING.png` on King, `BABE_Mr._4.png` on Mr. 4.
+  If a file name contains two characters' names, it goes to the one with the longer, closer name.
+- **Volume covers:** put files in `images/volumes/`. Any file name containing the volume number works: `vol-12.jpg`, `VOLUME_12.png`, `12.webp`.
+- **Squares work best** for characters (faces are cropped to a circle, slightly above center).
+- **Pictures for characters that aren't in the app yet** (for example Aladdin and Amazon) are kept. They appear as soon as you put that character in a chapter's cast (Edit chapter details).
 
-Until an image exists, covers show the volume number and characters show initials.
+After you upload, a small GitHub Action (`.github/workflows/image-index.yml`) refreshes `images/index.json` automatically, which is the list the app reads. Give it a minute, then reopen the app twice.
+If you ever add images some other way, run `python3 scripts/build_images.py` and upload the updated `images/index.json`.
+If the Action doesn't run, check **Settings > Actions > General > Workflow permissions** and choose "Read and write permissions".
 
 ## Adding and editing chapters in the app
 
@@ -54,4 +59,4 @@ Until an image exists, covers show the volume number and characters show initial
 
 ## Files
 
-`index.html`, `styles.css`, `app.js` (the app) · `data.json` (generated) · `sw.js` + `manifest.webmanifest` (offline and home-screen install) · `icons/` · `scripts/build_data.py`
+`index.html`, `styles.css`, `app.js` (the app) · `data.json` (generated) · `images/` (pictures + `index.json`) · `sw.js` + `manifest.webmanifest` (offline and home-screen install) · `icons/` · `scripts/build_data.py`
