@@ -294,3 +294,5 @@ a.item { text-decoration: none; color: inherit; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .rt.lg { height: 60px; min-width: 84px; font-size: 32px; border-radius: 16px; }
 .rate-card { display: flex; align-items: center; gap: 14px; margin-top: 16px; padding: 12px 14px; background: var(--surface); border-radius: 16px; }
+.debut { flex: none; padding: 4px 10px; border-radius: 999px; background: var(--gold); color: var(--on-gold); font-weight: 800; font-size: 12px; }
+.item.is-debut { box-shadow: inset 4px 0 0 var(--gold); }

@@ -256,7 +256,8 @@ function pageChapter(id) {
   const mainCast = c.chars, coverCast = c.coverChars.filter(n => !c.chars.includes(n));
   const nth = k => { const t = k % 100; return k + (t >= 11 && t <= 13 ? "th" : ["th", "st", "nd", "rd"][k % 10] || "th"); };
   const ord = n => { const l = idx.byChar.get(n) || [], k = l.findIndex(x => x.n === c.n); return k < 0 ? "Not counted in totals" : `${nth(k + 1)} appearance of ${l.length}`; };
-  const row = n => `<a class="item" href="#/character/${slugify(n)}" style="text-decoration:none;color:inherit">${avatar(n)}<span class="grow"><span class="t">${esc(n)}</span><span class="m">${ord(n)}</span></span></a>`;
+  const debut = n => (idx.byChar.get(n) || [])[0]?.n === c.n;
+  const row = n => `<a class="item ${debut(n) ? "is-debut" : ""}" href="#/character/${slugify(n)}" style="text-decoration:none;color:inherit">${avatar(n)}<span class="grow"><span class="t">${esc(n)}</span><span class="m">${ord(n)}</span></span>${debut(n) ? `<span class="debut">Debut</span>` : ""}</a>`;
   return `<div class="vnav"><a class="link" href="#/chapters">‹ Chapters</a>
     <span class="vstep">${prev ? `<a class="btn ghost sm" href="#/chapter/${prev.n}">‹ ${prev.n}</a>` : ""}${next ? `<a class="btn ghost sm" href="#/chapter/${next.n}">${next.n} ›</a>` : ""}</span></div>
   <p class="muted small" style="margin:14px 0 0">Chapter ${c.n}${c.vol ? `, <a class="link" href="#/volume/${c.vol}">volume ${c.vol}</a>` : ""}${c.date ? ", " + fmtDate(c.date) : ""}</p>
