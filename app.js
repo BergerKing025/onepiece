@@ -25,7 +25,7 @@ let BASE, baseN = new Set();
 let ALIASES = {}, IMG = { characters: [], volumes: [] }, charImgMap = new Map(), volImgMap = new Map();
 let EDITS = (() => { const e = store.get(LS_E, null); return e && e.chapters && Array.isArray(e.added) ? e : { chapters: {}, added: [] }; })();
 const ui = { rankBy: "saga", rankAll: false, q: "", saga: "", arc: "", rf: "", vol: "", sort: "n", limit: 120, cq: "", cLimit: 80,
-             vSaga: "", vDone: false, vSort: "vol", insMode: "saga", insN: 15, topScope: "", bestMin: 10, pageSize: 120 };
+             vSaga: "", vDone: false, vSort: "vol", insMode: "saga", insN: 15, bestMin: 10, storyBy: "saga", pageSize: 120 };
 let idx = null; // character index, rebuilt when cover-story setting changes
 
 const rt = c => (c.n in R ? R[c.n] : c.rating);
@@ -57,6 +57,28 @@ function rateVars(v) {
 }
 const rateCls = v => (v != null && v >= 11 ? "eleven" : "");
 
+// ---------- saga and arc colors: one hue per saga, arcs are shades of it ----------
+const SAGA_HUES = { "East Blue": "#2e79c7", "Alabasta": "#d8a02f", "Sky Island": "#6fb8e8", "Water Seven": "#2a9d8f", "Thriller Bark": "#7b4bb7", "Summit War": "#c0392b", "Fish-Man Island": "#e56b9a", "Dressrosa": "#e8742a", "Whole Cake Island": "#8c5a2b", "Wano Country": "#3f8f4f", "Final": "#5b6575" };
+const sagaColor = s => SAGA_HUES[s] || "#6b7b88";
+let ARC_COLORS = null;
+function arcColor(name) {
+  if (!ARC_COLORS || ARC_COLORS.n !== D.arcs.length) {
+    const m = new Map(); const by = grp(D.arcs, a => a.saga);
+    for (const [sg, arcs] of by) arcs.forEach((a, i) => {
+      const u = arcs.length > 1 ? i / (arcs.length - 1) : 0.5, [h, sat] = hexHsl(sagaColor(sg));
+      m.set(a.name, `hsl(${Math.round(h + (u - 0.5) * 44)} ${Math.round(Math.max(sat, 0.5) * 100)}% ${Math.round((0.34 + u * 0.34) * 100)}%)`);
+    });
+    ARC_COLORS = { n: D.arcs.length, m };
+  }
+  return ARC_COLORS.m.get(name) || "#6b7b88";
+}
+function hexHsl(x) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(x.slice(i, i + 2), 16) / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, l = (mx + mn) / 2;
+  let h = 0; if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [(h * 60 + 360) % 360, d ? d / (1 - Math.abs(2 * l - 1)) : 0];
+}
+const dot = c => `<i class="dot" style="background:${c}"></i>`;
+
 // ---------- ui atoms ----------
 function ratingBadge(c) {
   const r = rt(c);
@@ -66,7 +88,7 @@ function chapterRow(c, { showArc = true, tag = "" } = {}) {
   return `<a class="item" href="#/chapter/${c.n}">
     <span class="n">${c.n}</span>
     <span class="grow"><span class="t">${esc(c.title || "Untitled")}</span>
-    <span class="m">${tag ? `<span class="tag">${esc(tag)}</span>` : ""}${showArc ? esc(c.arc) + (c.vol ? ", vol. " + c.vol : "") : (c.date ? fmtDate(c.date) : "")}</span></span>
+    <span class="m">${tag ? `<span class="tag">${esc(tag)}</span>` : ""}${showArc ? dot(arcColor(c.arc)) + esc(c.arc) + (c.vol ? ", vol. " + c.vol : "") : (c.date ? fmtDate(c.date) : "")}</span></span>
     ${ratingBadge(c)}</a>`;
 }
 function volCoverImg(n) {
@@ -77,8 +99,8 @@ function avatar(name, cls = "") {
   const f = charImgMap.get(name);
   return `<span class="avatar ${cls}" aria-hidden="true">${esc(initials(name))}${f ? `<img src="images/characters/${encodeURIComponent(f)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>`;
 }
-function hbars(rows) { // rows: [{label, value, total, main?, cover?, href?, text?}]
-  return `<div class="bars">${rows.map(r => {
+function hbars(rows, color) { // rows: [{label, value, total, main?, cover?, href?, text?}]
+  return `<div class="bars" ${color ? `style="--bar:${color}"` : ""}>${rows.map(r => {
     const tag = r.href ? "a" : "div", w = v => (r.total ? (v / r.total) * 100 : 0);
     const fill = r.main != null ? `<i style="width:${w(r.main)}%"></i><i class="cv" style="width:${w(r.cover)}%"></i>` : `<i style="width:${Math.max(w(r.value), r.value ? 1.5 : 0)}%"></i>`;
     return `<${tag} class="b" ${r.href ? `href="${r.href}"` : ""} style="text-decoration:none;color:inherit">
@@ -127,19 +149,21 @@ function pageStats() {
   </section>
 
   <h2>Top chapters</h2>
-  <div class="list">${best.length ? best.map(c => chapterRow(c)).join("") : `<div class="empty">Rate some chapters to see them here.</div>`}</div>`;
+  <div class="list">${best.length ? best.map(c => chapterRow(c)).join("") : `<div class="empty">Rate some chapters to see them here.</div>`}</div>
+
+  ${insightsHtml()}`;
 }
 function rankItems(by) {
   let items;
-  if (by === "saga") items = [...sagaTotals()].map(([k, l]) => ({ label: k, sub: "", href: `#/chapters?saga=${encodeURIComponent(k)}`, ...avg(l) }));
-  else if (by === "arc") items = [...arcTotals()].map(([k, l]) => ({ label: k, sub: l[0].saga, href: `#/chapters?arc=${encodeURIComponent(k)}`, ...avg(l) }));
-  else items = [...grp(D.chapters.filter(c => c.vol), c => c.vol)].map(([k, l]) => ({ label: "Volume " + k, sub: l[0].saga, href: `#/volume/${k}`, ...avg(l) }));
+  if (by === "saga") items = [...sagaTotals()].map(([k, l]) => ({ label: k, sub: "", color: sagaColor(k), href: `#/saga/${encodeURIComponent(k)}`, ...avg(l) }));
+  else if (by === "arc") items = [...arcTotals()].map(([k, l]) => ({ label: k, sub: l[0].saga, color: arcColor(k), href: `#/arc/${encodeURIComponent(k)}`, ...avg(l) }));
+  else items = [...grp(D.chapters.filter(c => c.vol), c => c.vol)].map(([k, l]) => ({ label: "Volume " + k, sub: l[0].saga, color: sagaColor(l[0].saga), href: `#/volume/${k}`, ...avg(l) }));
   return items.filter(i => i.n).sort((a, b) => b.avg - a.avg || b.n - a.n);
 }
 function rankRow(i) {
   const x = Math.min(100, Math.max(0, ((i.avg - 4) / 6) * 100));
   return `<a class="rank" href="${i.href}" style="text-decoration:none;color:inherit">
-    <span class="top2"><span class="nm">${esc(i.label)} <span class="muted small">${esc(i.sub)}${i.sub ? ", " : ""}${i.n} rated</span></span><span class="vl">${f2(i.avg)}</span></span>
+    <span class="top2"><span class="nm">${i.color ? dot(i.color) : ""}${esc(i.label)} <span class="muted small">${esc(i.sub)}${i.sub ? ", " : ""}${i.n} rated</span></span><span class="vl">${f2(i.avg)}</span></span>
     <span class="dotrack ${i.n < 3 ? "low" : ""}"><i style="left:${x}%"></i></span></a>`;
 }
 
@@ -378,10 +402,10 @@ function bindStrip() {
   el.addEventListener("pointerdown", upd); el.addEventListener("pointermove", e => { if (e.buttons || e.pointerType === "touch") upd(e); });
 }
 
-// --- insights ---
-function pageInsights() {
+// --- character insights (shown on the Stats page) ---
+function insightsHtml() {
   const byArcMode = ui.insMode === "arc";
-  const cols = byArcMode ? D.arcs.map(a => ({ key: a.name, label: a.name })) : D.sagas.map(s => ({ key: s, label: s }));
+  const cols = byArcMode ? D.arcs.map(a => ({ key: a.name, label: a.name, color: arcColor(a.name) })) : D.sagas.map(s => ({ key: s, label: s, color: sagaColor(s) }));
   const totals = byArcMode ? arcTotals() : sagaTotals();
   const top = [...idx.byChar].sort((a, b) => b[1].length - a[1].length).slice(0, ui.insN);
   const heat = top.map(([name, list]) => {
@@ -392,41 +416,116 @@ function pageInsights() {
         style="background:color-mix(in srgb, var(--sea) ${Math.round(p * 100)}%, var(--surface2));color:${p > .5 ? "var(--on-sea)" : "var(--ink)"}">${!byArcMode && k ? Math.round(p * 100) : ""}</button></td>`;
     }).join("")}</tr>`;
   }).join("");
-
-  // who dominates a scope
-  const scope = ui.topScope; // "" | "saga:X" | "arc:X"
-  const inScope = !scope ? D.chapters : D.chapters.filter(c => (scope.startsWith("saga:") ? c.saga : c.arc) === scope.slice(scope.indexOf(":") + 1));
-  const counts = new Map(); for (const c of inScope) for (const n of charsOf(c)) counts.set(n, (counts.get(n) || 0) + 1);
-  const topScope = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 12)
-    .map(([n, k]) => ({ label: n, value: k, total: inScope.length, text: `${k} chapters (${pct(k, inScope.length)}%)`, href: `#/character/${slugify(n)}` }));
-
-  // characters in your best chapters
+  const freq = [...idx.byChar].sort((a, b) => b[1].length - a[1].length).slice(0, 12)
+    .map(([n, l]) => ({ label: n, value: l.length, total: D.chapters.length, text: `${l.length} chapters (${pct(l.length, D.chapters.length)}%)`, href: `#/character/${slugify(n)}` }));
   const best = [...idx.byChar].map(([name, list]) => ({ name, ...avg(list) })).filter(x => x.n >= ui.bestMin).sort((a, b) => b.avg - a.avg).slice(0, 10);
 
-  return `<h1>Insights</h1>
-  <p class="sub">How often characters show up, and how that lines up with your ratings.</p>
-
-  <h2 style="margin-top:8px">Who appears where</h2>
+  return `<h2>Who appears where</h2>
   <section class="card">
     ${seg("insMode", [["saga", "By saga"], ["arc", "By arc"]], ui.insMode)}
     <div class="filters" style="margin:10px 0 10px"><select class="field full" data-bind="insN" aria-label="Characters shown">${[10, 15, 25, 40].map(n => `<option value="${n}" ${ui.insN === n ? "selected" : ""}>Top ${n} characters</option>`).join("")}</select></div>
-    <div class="heat-scroll"><table class="heat ${byArcMode ? "arcs" : ""}"><thead><tr><th></th>${cols.map(c => `<th class="col">${esc(c.label)}</th>`).join("")}</tr></thead><tbody>${heat}</tbody></table></div>
+    <div class="heat-scroll"><table class="heat ${byArcMode ? "arcs" : ""}"><thead><tr><th></th>${cols.map(c => `<th class="col" style="border-bottom:3px solid ${c.color}">${esc(c.label)}</th>`).join("")}</tr></thead><tbody>${heat}</tbody></table></div>
     <div class="readout" id="cellread">Tap a cell for the exact count. ${byArcMode ? "" : "Numbers are the percent of each saga's chapters."}</div>
     <div class="legend"><span>Absent</span><span class="ramp"></span><span>In every chapter</span></div>
   </section>
 
-  <h2>Most frequent in…</h2>
-  <select class="field" data-bind="topScope" aria-label="Saga or arc">
-    <option value="">Whole series</option>
-    <optgroup label="Sagas">${D.sagas.map(s => `<option value="saga:${esc(s)}" ${scope === "saga:" + s ? "selected" : ""}>${esc(s)}</option>`).join("")}</optgroup>
-    <optgroup label="Arcs">${D.arcs.map(a => `<option value="arc:${esc(a.name)}" ${scope === "arc:" + a.name ? "selected" : ""}>${esc(a.name)}</option>`).join("")}</optgroup>
-  </select>
-  <section class="card" style="margin-top:10px">${hbars(topScope)}</section>
+  <h2>Most frequent characters</h2>
+  <section class="card">${hbars(freq)}</section>
 
   <h2>Characters in your best chapters</h2>
   <div class="filters" style="margin-top:0"><select class="field full" data-bind="bestMin" aria-label="Minimum rated chapters">${[5, 10, 20, 40].map(n => `<option value="${n}" ${ui.bestMin === n ? "selected" : ""}>At least ${n} rated chapters</option>`).join("")}</select></div>
   <div class="list" style="margin-top:10px;padding-top:6px"><div class="axis"><span>4</span><span>6</span><span>8</span><span>10</span></div>
     ${best.length ? best.map(x => rankRow({ label: x.name, sub: "", n: x.n, avg: x.avg, href: `#/character/${slugify(x.name)}` })).join("") : `<div class="empty">Rate more chapters, or lower the minimum.</div>`}</div>`;
+}
+
+// --- sagas and arcs ---
+const scopeList = (kind, name) => D.chapters.filter(c => (kind === "saga" ? c.saga : c.arc) === name);
+const rng = l => `chapters ${l[0].n} to ${l[l.length - 1].n}`;
+function storyRow(kind, name, sub) {
+  const l = scopeList(kind, name), a = avg(l), col = kind === "saga" ? sagaColor(name) : arcColor(name);
+  return `<a class="story" href="#/${kind}/${encodeURIComponent(name)}" style="--c:${col}">
+    <span class="grow"><span class="t">${esc(name)}</span><span class="m">${sub ? esc(sub) + ", " : ""}${rng(l)}</span>
+    <span class="mini"><i style="width:${pct(a.n, a.total)}%"></i></span></span>
+    ${a.avg != null ? `<span class="rt ${rateCls(a.avg)}" style="${rateVars(a.avg)}">${a.avg.toFixed(2)}</span>` : `<span class="rt empty">–</span>`}</a>`;
+}
+function pageStory() {
+  const by = ui.storyBy;
+  return `<div style="margin-top:12px">${seg("storyBy", [["saga", "Sagas"], ["arc", "Arcs"]], by)}</div>
+  ${by === "saga" ? `<div class="list stories" style="margin-top:12px">${D.sagas.map(sg => storyRow("saga", sg, (n => `${n} ${n === 1 ? "arc" : "arcs"}`)(D.arcs.filter(a => a.saga === sg).length))).join("")}</div>`
+    : D.sagas.map(sg => `<h2 class="sg-h">${dot(sagaColor(sg))}${esc(sg)}</h2><div class="list stories">${D.arcs.filter(a => a.saga === sg).map(a => storyRow("arc", a.name, "")).join("")}</div>`).join("")}`;
+}
+function ratingGraph(list, showLegend) {
+  const n = list.length, avgv = avg(list).avg;
+  const bars = list.map((c, i) => {
+    const r = rt(c), col = arcColor(c.arc);
+    if (r == null) return `<rect x="${i + .07}" y="98" width=".86" height="2" fill="#aeb9bd"/>`;
+    const h = (Math.min(r, 11) / 11) * 100;
+    return `<rect x="${i + .07}" y="${100 - h}" width=".86" height="${h}" fill="${col}"/>${r >= 11 ? `<rect x="${i + .07}" y="0" width=".86" height="5" fill="#c026d3"/>` : ""}`;
+  }).join("");
+  const line = v => `${(v / 11) * 100}%`;
+  const arcs = [...new Set(list.map(c => c.arc))];
+  return `<section class="card"><div class="chart"><svg viewBox="0 0 ${n} 100" preserveAspectRatio="none" role="img" aria-label="Rating of each chapter">${bars}</svg>
+    <span class="gl" style="bottom:${line(10)}"><b>10</b></span><span class="gl" style="bottom:${line(5)}"><b>5</b></span>
+    ${avgv != null ? `<span class="gl avg" style="bottom:${line(avgv)}"><b>${avgv.toFixed(1)}</b></span>` : ""}</div>
+    <div class="chart-x"><span>Ch. ${list[0].n}</span><span>Ch. ${list[n - 1].n}</span></div>
+    ${showLegend && arcs.length > 1 ? `<div class="legend-arcs">${arcs.map(a => `<a href="#/arc/${encodeURIComponent(a)}">${dot(arcColor(a))}${esc(a)}</a>`).join("")}</div>` : ""}
+    <p class="muted small" style="margin:8px 0 0">Each bar is one chapter. Gray ticks are unrated. The dashed line is your average.</p></section>`;
+}
+function pageScope(kind, name) {
+  const list = scopeList(kind, name);
+  if (!list.length) return `<div class="empty">Not found.</div>`;
+  const col = kind === "saga" ? sagaColor(name) : arcColor(name);
+  const order = kind === "saga" ? D.sagas : D.arcs.map(a => a.name), i = order.indexOf(name);
+  const prev = order[i - 1], next = order[i + 1];
+  const a = avg(list), rated = list.filter(c => rt(c) != null);
+  const rs = rated.map(rt).sort((x, y) => x - y);
+  const median = rs.length ? (rs.length % 2 ? rs[(rs.length - 1) / 2] : (rs[rs.length / 2 - 1] + rs[rs.length / 2]) / 2) : null;
+  const hi = rated.length ? rated.reduce((m, c) => (rt(c) > rt(m) ? c : m)) : null, lo = rated.length ? rated.reduce((m, c) => (rt(c) < rt(m) ? c : m)) : null;
+  const vols = list.map(c => c.vol).filter(Boolean), v0 = vols.length ? Math.min(...vols) : null, v1 = vols.length ? Math.max(...vols) : null;
+  const sagaName = list[0].saga, arcs = D.arcs.filter(x => x.saga === name);
+  const tile = (v, l, style = "") => `<div class="tile"><div class="v" ${style ? `style="${style}"` : ""}>${v}</div><div class="l">${l}</div></div>`;
+  const bins = []; const lowB = Math.min(3.5, rs.length ? Math.floor(rs[0] * 2) / 2 : 3.5); for (let v = lowB; v <= 11; v += .5) bins.push(v);
+  const counts = bins.map(b => rated.filter(c => rt(c) === b).length), maxC = Math.max(...counts, 1);
+  const cnt = new Map(); for (const c of list) for (const n of charsOf(c)) cnt.set(n, (cnt.get(n) || 0) + 1);
+  const freq = [...cnt].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).slice(0, 12)
+    .map(([n, k]) => ({ label: n, value: k, total: list.length, text: `${k} chapters (${pct(k, list.length)}%)`, href: `#/character/${slugify(n)}` }));
+  const first = list[0].n, last = list[list.length - 1].n;
+  const debuts = [...idx.byChar].filter(([, l]) => l[0].n >= first && l[0].n <= last).sort((x, y) => x[1][0].n - y[1][0].n);
+  const top5 = [...rated].sort((x, y) => rt(y) - rt(x) || x.n - y.n).slice(0, 5);
+  return `<div class="vnav"><a class="link" href="#/story" data-story="${kind}">‹ ${kind === "saga" ? "Sagas" : "Arcs"}</a>
+    <span class="vstep">${prev ? `<a class="btn ghost sm" href="#/${kind}/${encodeURIComponent(prev)}">‹ ${esc(prev)}</a>` : ""}${next ? `<a class="btn ghost sm" href="#/${kind}/${encodeURIComponent(next)}">${esc(next)} ›</a>` : ""}</span></div>
+  <div class="scope-head" style="--c:${col}"><p class="muted small" style="margin:0">${kind === "saga" ? "Saga" : `Arc in the <a class="link" href="#/saga/${encodeURIComponent(sagaName)}">${esc(sagaName)}</a> saga`}</p>
+    <h1 style="margin:2px 0 4px;font-size:38px">${esc(name)}</h1>
+    <p class="muted small" style="margin:0">Chapters ${first} to ${last}${v0 ? `, ${v0 === v1 ? "volume " + v0 : `volumes ${v0} to ${v1}`}` : ""}${kind === "saga" ? `, ${arcs.length} ${arcs.length === 1 ? "arc" : "arcs"}` : ""}</p></div>
+  <div class="tiles">
+    ${tile(a.avg == null ? "–" : a.avg.toFixed(2), "average rating", a.avg == null ? "" : `color:${rateVars(a.avg).match(/#[0-9a-f]{6}/)?.[0] || "inherit"}`)}
+    ${tile(`${a.n}/${a.total}`, "chapters rated")}
+    ${tile(median == null ? "–" : median, "median")}
+    ${tile(rated.length ? pct(rated.filter(c => rt(c) >= 9).length, rated.length) + "%" : "–", "rated 9 or higher")}
+    ${tile(hi ? `${rt(hi)}` : "–", hi ? `best, <a class="link" href="#/chapter/${hi.n}">ch. ${hi.n}</a>` : "best")}
+    ${tile(lo ? `${rt(lo)}` : "–", lo ? `lowest, <a class="link" href="#/chapter/${lo.n}">ch. ${lo.n}</a>` : "lowest")}
+  </div>
+  <div class="progress" style="margin:12px 0 0"><i style="width:${pct(a.n, a.total)}%;background:${col}"></i></div>
+
+  <h2>Chapter by chapter</h2>
+  ${ratingGraph(list, kind === "saga")}
+
+  <h2>How you rated it</h2>
+  <section class="card"><div class="hist" style="--bar:${col}">${counts.map(c => `<div class="col"><span>${c || ""}</span><i style="height:${(c / maxC) * 78}%"></i></div>`).join("")}</div>
+    <div class="hist-x">${bins.map(b => `<span>${Number.isInteger(b) ? b : ""}</span>`).join("")}</div></section>
+
+  ${kind === "saga" ? `<h2>Arcs</h2><div class="list stories">${arcs.map(x => storyRow("arc", x.name, "")).join("")}</div>` : ""}
+
+  <h2>Most frequent characters</h2>
+  <section class="card">${freq.length ? hbars(freq, col) : `<div class="empty">No cast recorded.</div>`}</section>
+
+  <h2>New characters${debuts.length ? ` (${debuts.length})` : ""}</h2>
+  ${debuts.length ? `<div class="list">${debuts.slice(0, 10).map(([n, l]) => `<a class="item" href="#/character/${slugify(n)}">${avatar(n)}<span class="grow"><span class="t">${esc(n)}</span><span class="m">Debut in chapter ${l[0].n}, ${l.length} ${l.length === 1 ? "appearance" : "appearances"} overall</span></span></a>`).join("")}</div>
+    ${debuts.length > 10 ? `<p class="muted small" style="text-align:center;margin-top:8px">and ${debuts.length - 10} more</p>` : ""}` : `<div class="empty">No debuts here.</div>`}
+
+  <h2>Top chapters</h2>
+  <div class="list">${top5.length ? top5.map(c => chapterRow(c)).join("") : `<div class="empty">Rate some chapters to see them here.</div>`}</div>
+  <a class="btn ghost block" style="margin-top:14px" href="#/chapters?${kind}=${encodeURIComponent(name)}">See all ${list.length} chapters</a>`;
 }
 
 // ---------- overlays ----------
@@ -667,13 +766,15 @@ function render({ keepScroll = false } = {}) {
     case "chapter": html = pageChapter(r.arg); break;
     case "characters": html = pageCharacters(); break;
     case "character": html = pageCharacter(r.arg); break;
-    case "insights": html = pageInsights(); break;
+    case "story": html = pageStory(); break;
+    case "saga": html = pageScope("saga", r.arg); break;
+    case "arc": html = pageScope("arc", r.arg); break;
     default: html = pageStats();
   }
   $("#app").innerHTML = html;
   if (after) after();
   document.querySelectorAll("#app .hscroll").forEach((e, i) => { if (hx[i]) e.scrollLeft = hx[i]; });
-  const tab = r.page === "volume" ? "volumes" : r.page === "chapter" ? "chapters" : r.page === "character" ? "characters" : r.page;
+  const tab = r.page === "insights" ? "stats" : (r.page === "saga" || r.page === "arc") ? "story" : r.page === "volume" ? "volumes" : r.page === "chapter" ? "chapters" : r.page === "character" ? "characters" : r.page;
   document.querySelectorAll("#tabs a").forEach(a => a.toggleAttribute("aria-current", false) || (a.dataset.tab === tab && a.setAttribute("aria-current", "page")));
   const cur = location.hash;
   if (keepScroll) window.scrollTo(0, y);
@@ -698,6 +799,7 @@ document.addEventListener("click", e => {
     case "vDone": ui.vDone = v === "1"; refreshVolumes(); break;
     case "vSort": ui.vSort = v; refreshVolumes(); break;
     case "vCols": S.cols = S.cols >= 5 ? 1 : (+S.cols || 3) + 1; store.set(LS_S, S); refreshVolumes(); break;
+    case "storyBy": ui.storyBy = v; render({ keepScroll: true }); break;
     case "insMode": ui.insMode = v; render({ keepScroll: true }); break;
     case "moreCh": ui.limit += ui.pageSize; $("#chlist").innerHTML = chapterListHtml(); break;
     case "moreChar": ui.cLimit += 80; $("#charlist").innerHTML = charListHtml(); break;
@@ -766,7 +868,6 @@ document.addEventListener("change", e => {
   else if (k === "sort") { ui.sort = el.value; ui.limit = ui.pageSize; render({ keepScroll: true }); }
   else if (k === "insN") { ui.insN = +el.value; render({ keepScroll: true }); }
   else if (k === "bestMin") { ui.bestMin = +el.value; render({ keepScroll: true }); }
-  else if (k === "topScope") { ui.topScope = el.value; render({ keepScroll: true }); }
   else if (k === "cover") { S.cover = el.checked; store.set(LS_S, S); buildIndex(); render({ keepScroll: true }); }
 });
 document.addEventListener("keydown", e => {
