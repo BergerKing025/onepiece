@@ -153,7 +153,7 @@ function shelfHtml() {
   if (ui.vDone) vols = vols.filter(v => v.vol && v.total && v.n === v.total);
   if (ui.vSort === "rating") vols = vols.filter(v => v.avg != null).sort((a, b) => b.avg - a.avg || a.vol - b.vol).concat(vols.filter(v => v.avg == null));
   if (!vols.length) return `<div class="empty">No volumes match.</div>`;
-  const cols = Math.min(5, Math.max(3, +S.cols || 3));
+  const cols = Math.min(5, Math.max(1, +S.cols || 3));
   return `<div class="shelf" data-cols="${cols}">${vols.map(v => `
     <a class="vol" href="#/volume/${v.vol}" style="text-decoration:none;color:inherit">
       <div class="cover"><div class="ph"><span class="vn">${v.vol || "New"}</span><span class="sg">${esc(v.saga)}</span></div>${v.vol ? volCoverImg(v.vol) : ""}
@@ -264,9 +264,9 @@ function presenceStrip(list, isMain) {
   const bars = data.map((d, i) => { const hm = (d[2] / d[4]) * H, hc = (d[3] / d[4]) * H;
     return `<rect x="${i * 4 + .5}" y="${H - hm}" width="3" height="${hm}" rx="1" fill="var(--sea)"/><rect x="${i * 4 + .5}" y="${H - hm - hc}" width="3" height="${hc}" rx="1" fill="var(--gold)"/>`; }).join("");
   const lines = bounds.slice(1).map(([n]) => `<line x1="${((n - 1) / BIN) * 4}" x2="${((n - 1) / BIN) * 4}" y1="0" y2="${H + 8}" stroke="var(--line)" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join("");
-  return `<div class="strip" id="strip" data-bins='${JSON.stringify(data)}'>
+  return `<div class="strip">
     <svg viewBox="0 0 ${W} ${H + 10}" preserveAspectRatio="none" role="img" aria-label="Appearances across the series">${lines}<line x1="0" x2="${W}" y1="${H + .5}" y2="${H + .5}" stroke="var(--ink2)" stroke-width="1" vector-effect="non-scaling-stroke"/>${bars}</svg></div>
-    <div class="readout" id="stripread">Touch the chart to see a stretch of chapters. Gray lines mark where each saga begins.</div>`;
+    <div class="readout">Gray lines mark where each saga begins.</div>`;
 }
 function pageCharacter(slug) {
   const name = idx.bySlug.get(slug);
@@ -306,10 +306,10 @@ function pageCharacter(slug) {
   <div class="row" style="gap:16px;margin-top:10px;align-items:flex-start">
     ${file ? `<button class="photo-btn" data-act="zoomImg" data-f="${esc(encodeURIComponent(file))}" aria-label="View larger photo of ${esc(name)}">${photo}</button>` : photo}
     <div class="grow"><h1 style="margin:0;font-size:40px">${esc(name)}</h1>
-      <div class="muted small" style="margin-top:6px">${S.cover ? "Totals include cover stories" : "Totals are main story only"}</div></div>
+      <div class="ctotal"><span class="v">${list.length}</span><span class="l">chapters, ${pct(list.length, D.chapters.length)}% of the series</span></div>
+      <div class="muted small" style="margin-top:4px">${S.cover ? "Includes cover stories" : "Main story only"}</div></div>
   </div>
   <div class="facts">
-    <div><div class="v">${list.length}</div><div class="l">chapters in total, ${pct(list.length, D.chapters.length)}% of the series</div></div>
     <div><div class="v">${mainAll.length}</div><div class="l">in the main story</div></div>
     <div><div class="v">${coverAll.length}</div><div class="l">${coverAll.length ? `in ${stories.length} cover stor${stories.length === 1 ? "y" : "ies"}${S.cover ? "" : ", not counted in the total"}` : "in cover stories"}</div></div>
     <div><div class="v">${list.length ? list[0].n + "–" + list[list.length - 1].n : "–"}</div><div class="l">first to latest chapter</div></div>
@@ -625,7 +625,7 @@ function render({ keepScroll = false } = {}) {
       if (r.qs.has("arc")) { const a = D.arcs.find(x => x.name === r.qs.get("arc")); ui.arc = r.qs.get("arc"); ui.saga = a ? a.saga : ""; ui.limit = ui.pageSize; history.replaceState(null, "", "#/chapters"); }
       html = pageChapters(); break; }
     case "characters": html = pageCharacters(); break;
-    case "character": html = pageCharacter(r.arg); after = bindStrip; break;
+    case "character": html = pageCharacter(r.arg); break;
     case "insights": html = pageInsights(); break;
     default: html = pageStats();
   }
@@ -655,7 +655,7 @@ document.addEventListener("click", e => {
     case "vSaga": ui.vSaga = v; refreshVolumes(); break;
     case "vDone": ui.vDone = v === "1"; refreshVolumes(); break;
     case "vSort": ui.vSort = v; refreshVolumes(); break;
-    case "vCols": S.cols = S.cols >= 5 ? 3 : (+S.cols || 3) + 1; store.set(LS_S, S); refreshVolumes(); break;
+    case "vCols": S.cols = S.cols >= 5 ? 1 : (+S.cols || 3) + 1; store.set(LS_S, S); refreshVolumes(); break;
     case "insMode": ui.insMode = v; render({ keepScroll: true }); break;
     case "moreCh": ui.limit += ui.pageSize; $("#chlist").innerHTML = chapterListHtml(); break;
     case "moreChar": ui.cLimit += 80; $("#charlist").innerHTML = charListHtml(); break;
