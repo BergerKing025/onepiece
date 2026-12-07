@@ -59,7 +59,10 @@ function chapterRow(c, { showArc = true, tag = "" } = {}) {
     <span class="m">${tag ? `<span class="tag">${esc(tag)}</span>` : ""}${showArc ? esc(c.arc) + (c.vol ? ", vol. " + c.vol : "") : (c.date ? fmtDate(c.date) : "")}</span></span>
     ${ratingBadge(c)}</button>`;
 }
-function volCoverImg(n) { const f = volImgMap.get(n); return f ? `<img src="images/volumes/${encodeURIComponent(f)}" alt="" loading="lazy" onerror="this.remove()">` : ""; }
+function volCoverImg(n) {
+  // If no volume files are listed in images/index.json, fall back to the naming pattern Volume_001.png
+  const f = volImgMap.get(n) || (IMG.volumes.length ? null : `Volume_${String(n).padStart(3, "0")}.png`);
+  return f ? `<img src="images/volumes/${encodeURIComponent(f)}" alt="" loading="lazy" onerror="this.remove()">` : ""; }
 function avatar(name, cls = "") {
   const f = charImgMap.get(name);
   return `<span class="avatar ${cls}" aria-hidden="true">${esc(initials(name))}${f ? `<img src="images/characters/${encodeURIComponent(f)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>`;
