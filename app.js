@@ -1,0 +1,642 @@
+/* One Piece Log — vanilla JS, no build step. Ratings live in localStorage on your device. */
+(() => {
+"use strict";
+
+// ---------- tiny helpers ----------
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const sum = a => a.reduce((x, y) => x + y, 0);
+const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+const f2 = v => (v == null ? "–" : v.toFixed(2));
+const slugify = s => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const fmtDate = s => s ? new Date(s + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" }) : "";
+const initials = n => n.split(/[\s.]+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase();
+
+const LS_R = "oplog.ratings.v1", LS_S = "oplog.settings.v1";
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { toast("Couldn't save on this device"); } }
+};
+
+// ---------- state ----------
+let D, byN = {}, R = store.get(LS_R, {}), S = Object.assign({ cover: true }, store.get(LS_S, {}));
+const LS_E = "oplog.edits.v1";
+let BASE, baseN = new Set();
+let EDITS = (() => { const e = store.get(LS_E, null); return e && e.chapters && Array.isArray(e.added) ? e : { chapters: {}, added: [] }; })();
+const ui = { rankBy: "saga", rankAll: false, q: "", saga: "", arc: "", unrated: false, limit: 120, cq: "", cLimit: 80,
+             vSaga: "", insMode: "saga", insN: 15, topScope: "", bestMin: 10, pageSize: 120 };
+let idx = null; // character index, rebuilt when cover-story setting changes
+
+const rt = c => (c.n in R ? R[c.n] : c.rating);
+const charsOf = c => (S.cover && c.coverChars.length ? [...new Set([...c.chars, ...c.coverChars])] : c.chars);
+function avg(list) {
+  const r = list.map(rt).filter(v => v != null);
+  return { avg: r.length ? sum(r) / r.length : null, n: r.length, total: list.length };
+}
+
+function buildIndex() {
+  const byChar = new Map();
+  for (const c of D.chapters) for (const name of charsOf(c)) {
+    if (!byChar.has(name)) byChar.set(name, []);
+    byChar.get(name).push(c);
+  }
+  idx = { byChar, bySlug: new Map(D.characters.map(x => [x.slug, x.name])) };
+}
+const grp = (list, key) => { const m = new Map(); for (const c of list) { const k = key(c); if (!m.has(k)) m.set(k, []); m.get(k).push(c); } return m; };
+const sagaTotals = () => grp(D.chapters, c => c.saga);
+const arcTotals = () => grp(D.chapters, c => c.arc);
+
+// ---------- ui atoms ----------
+function ratingBadge(c) {
+  const r = rt(c);
+  return `<span class="rt ${r == null ? "empty" : ""}">${r == null ? "Rate" : r}</span>`;
+}
+function chapterRow(c, { showArc = true } = {}) {
+  return `<button class="item" data-act="rate" data-n="${c.n}">
+    <span class="n">${c.n}</span>
+    <span class="grow"><span class="t">${esc(c.title || "Untitled")}</span>
+    <span class="m">${showArc ? esc(c.arc) + (c.vol ? ", vol. " + c.vol : "") : (c.date ? fmtDate(c.date) : "")}</span></span>
+    ${ratingBadge(c)}</button>`;
+}
+function volCoverImg(n) { return `<img src="images/volumes/vol-${n}.jpg" alt="" loading="lazy" onerror="this.remove()">`; }
+function avatar(name, cls = "") {
+  return `<span class="avatar ${cls}" aria-hidden="true">${esc(initials(name))}<img src="images/characters/${slugify(name)}.jpg" alt="" loading="lazy" onerror="this.remove()"></span>`;
+}
+function hbars(rows) { // rows: [{label, value, total, href?, sub?}]
+  return `<div class="bars">${rows.map(r => {
+    const tag = r.href ? "a" : "div";
+    return `<${tag} class="b" ${r.href ? `href="${r.href}"` : ""} style="text-decoration:none;color:inherit">
+      <span class="top2"><span class="nm">${esc(r.label)}</span><span class="vl">${r.text ?? `${r.value} / ${r.total}`}</span></span>
+      <span class="track"><i style="width:${Math.max(r.total ? (r.value / r.total) * 100 : 0, r.value ? 1.5 : 0)}%"></i></span></${tag}>`;
+  }).join("")}</div>`;
+}
+const seg = (name, opts, cur) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button data-act="${name}" data-v="${v}" aria-pressed="${String(cur) === String(v)}">${l}</button>`).join("")}</div>`;
+
+// ---------- pages ----------
+function pageStats() {
+  const all = avg(D.chapters);
+  const released = D.chapters.filter(c => c.date);
+  const nextUn = D.chapters.find(c => rt(c) == null && c.chars.length);
+  const items = rankItems(ui.rankBy);
+  const shown = ui.rankAll ? items : items.slice(0, ui.rankBy === "saga" ? 11 : 10);
+  const bins = []; for (let v = 3.5; v <= 11; v += .5) bins.push(v);
+  const counts = bins.map(b => D.chapters.filter(c => rt(c) === b).length);
+  const maxC = Math.max(...counts, 1);
+  const best = D.chapters.filter(c => rt(c) != null).sort((a, b) => rt(b) - rt(a) || a.n - b.n).slice(0, 10);
+
+  return `<h1>Your ratings</h1>
+  <p class="sub">${all.n} of ${D.chapters.length} chapters rated.</p>
+  <section class="card">
+    <div class="row between" style="align-items:flex-end">
+      <div><div class="big" style="font-size:72px">${all.avg == null ? "–" : all.avg.toFixed(2)}</div><div class="muted small">average rating</div></div>
+      <div style="text-align:right"><div class="big" style="font-size:40px">${pct(all.n, D.chapters.length)}%</div><div class="muted small">${all.n} rated</div></div>
+    </div>
+    <div class="progress" style="margin:14px 0 12px"><i style="width:${pct(all.n, D.chapters.length)}%"></i></div>
+    ${nextUn ? `<button class="btn gold block" data-act="rate" data-n="${nextUn.n}">Rate chapter ${nextUn.n}</button>` : ""}
+  </section>
+
+  <h2>Favorites</h2>
+  ${seg("rankBy", [["saga", "Sagas"], ["arc", "Arcs"], ["vol", "Volumes"]], ui.rankBy)}
+  <p class="muted small" style="margin:8px 2px">Average rating. Hollow dots have fewer than 3 rated chapters.</p>
+  <div class="list" style="padding-top:6px">
+    <div class="axis"><span>4</span><span>6</span><span>8</span><span>10</span></div>
+    ${shown.map(rankRow).join("")}
+  </div>
+  ${items.length > shown.length ? `<button class="btn ghost block more" data-act="rankAll">Show all ${items.length}</button>` : (ui.rankAll && items.length > 11 ? `<button class="btn ghost block more" data-act="rankAll">Show fewer</button>` : "")}
+
+  <h2>How you rate</h2>
+  <section class="card">
+    <div class="hist">${counts.map(c => `<div class="col"><span>${c || ""}</span><i style="height:${(c / maxC) * 78}%"></i></div>`).join("")}</div>
+    <div class="hist-x">${bins.map(b => `<span>${Number.isInteger(b) ? b : ""}</span>`).join("")}</div>
+  </section>
+
+  <h2>Top chapters</h2>
+  <div class="list">${best.length ? best.map(c => chapterRow(c)).join("") : `<div class="empty">Rate some chapters to see them here.</div>`}</div>`;
+}
+function rankItems(by) {
+  let items;
+  if (by === "saga") items = [...sagaTotals()].map(([k, l]) => ({ label: k, sub: "", href: `#/chapters?saga=${encodeURIComponent(k)}`, ...avg(l) }));
+  else if (by === "arc") items = [...arcTotals()].map(([k, l]) => ({ label: k, sub: l[0].saga, href: `#/chapters?arc=${encodeURIComponent(k)}`, ...avg(l) }));
+  else items = [...grp(D.chapters.filter(c => c.vol), c => c.vol)].map(([k, l]) => ({ label: "Volume " + k, sub: l[0].saga, href: `#/volume/${k}`, ...avg(l) }));
+  return items.filter(i => i.n).sort((a, b) => b.avg - a.avg || b.n - a.n);
+}
+function rankRow(i) {
+  const x = Math.min(100, Math.max(0, ((i.avg - 4) / 6) * 100));
+  return `<a class="rank" href="${i.href}" style="text-decoration:none;color:inherit">
+    <span class="top2"><span class="nm">${esc(i.label)} <span class="muted small">${esc(i.sub)}${i.sub ? ", " : ""}${i.n} rated</span></span><span class="vl">${f2(i.avg)}</span></span>
+    <span class="dotrack ${i.n < 3 ? "low" : ""}"><i style="left:${x}%"></i></span></a>`;
+}
+
+// --- volumes ---
+function volumeList() {
+  const m = grp(D.chapters, c => c.vol ?? 0);
+  return [...m].sort((a, b) => (a[0] || 1e9) - (b[0] || 1e9)).map(([vol, list]) => ({ vol, list, ...avg(list), saga: [...new Set(list.map(c => c.saga))].join(" / ") }));
+}
+function pageVolumes() {
+  const vols = volumeList().filter(v => !ui.vSaga || v.list.some(c => c.saga === ui.vSaga));
+  return `<h1>Volumes</h1>
+  <p class="sub">Tap a cover to see its chapters and cast.</p>
+  <button class="btn ghost block" style="margin-bottom:12px" data-act="editVol" data-vol="new">Add a volume</button>
+  <div class="hscroll"><button class="chip" data-act="vSaga" data-v="" aria-pressed="${!ui.vSaga}">All</button>
+    ${D.sagas.map(s => `<button class="chip" data-act="vSaga" data-v="${esc(s)}" aria-pressed="${ui.vSaga === s}">${esc(s)}</button>`).join("")}</div>
+  <div class="shelf">${vols.map(v => `
+    <a class="vol" href="#/volume/${v.vol}" style="text-decoration:none;color:inherit">
+      <div class="cover"><div class="ph"><span class="vn">${v.vol || "New"}</span><span class="sg">${esc(v.saga)}</span></div>${v.vol ? volCoverImg(v.vol) : ""}
+        ${v.avg != null ? `<span class="avg"><span class="rt">${v.avg.toFixed(1)}</span></span>` : ""}</div>
+      <div class="cap"><b>${v.vol ? "Vol. " + v.vol : "Not collected yet"}</b><span class="muted">ch. ${v.list[0].n}–${v.list[v.list.length - 1].n}</span></div>
+      <div class="mini"><i style="width:${pct(v.n, v.total)}%"></i></div></a>`).join("")}</div>`;
+}
+function pageVolume(id) {
+  const vol = +id || 0;
+  const list = D.chapters.filter(c => (c.vol ?? 0) === vol);
+  if (!list.length) return `<div class="empty">Volume not found.</div>`;
+  const a = avg(list);
+  const arcs = [...new Set(list.map(c => c.arc))];
+  const cast = new Map();
+  for (const c of list) for (const n of charsOf(c)) cast.set(n, (cast.get(n) || 0) + 1);
+  const castList = [...cast].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]));
+  const vols = volumeList().map(v => v.vol); const i = vols.indexOf(vol);
+  return `<p style="margin:10px 0 0"><a class="link" href="#/volumes">Volumes</a></p>
+  <div class="row" style="align-items:flex-start;gap:16px;margin-top:10px">
+    <div class="hero-cover"><div class="cover"><div class="ph"><span class="vn">${vol || "New"}</span><span class="sg">${esc([...new Set(list.map(c => c.saga))].join(" / "))}</span></div>${vol ? volCoverImg(vol) : ""}</div></div>
+    <div class="grow"><h1 style="font-size:40px;margin-top:0">${vol ? "Volume " + vol : "Not collected yet"}</h1>
+      <p class="muted" style="margin:0 0 6px">${esc(arcs.join(", "))}</p>
+      <p class="muted small" style="margin:0">Chapters ${list[0].n}–${list[list.length - 1].n}${list[0].date ? ", " + fmtDate(list[0].date) : ""}</p>
+      <div class="row" style="margin-top:12px;gap:14px"><div><div class="big" style="font-size:38px">${a.avg == null ? "–" : a.avg.toFixed(2)}</div><div class="muted small">average</div></div>
+      <div><div class="big" style="font-size:38px">${a.n}/${a.total}</div><div class="muted small">rated</div></div></div></div>
+  </div>
+  <h2>Chapters</h2>
+  <div class="list">${list.map(c => chapterRow(c, { showArc: false })).join("")}</div>
+  <button class="btn ghost block more" data-act="editVol" data-vol="${vol || "new"}">${vol ? "Add chapters to this volume" : "Put these in a new volume"}</button>
+  <h2>Characters in this volume</h2>
+  <div class="chips">${castList.map(([n, k]) => `<a class="chip" href="#/character/${slugify(n)}" style="text-decoration:none;color:inherit">${esc(n)} <b>${k}</b></a>`).join("") || '<span class="muted">No cast recorded yet.</span>'}</div>
+  <div class="row between" style="margin-top:22px">
+    ${i > 0 ? `<a class="btn ghost" href="#/volume/${vols[i - 1]}">Vol. ${vols[i - 1]}</a>` : "<span></span>"}
+    ${i < vols.length - 1 && vols[i + 1] ? `<a class="btn ghost" href="#/volume/${vols[i + 1]}">${vols[i + 1] ? "Vol. " + vols[i + 1] : "New"}</a>` : "<span></span>"}</div>`;
+}
+
+// --- chapters ---
+function filteredChapters() {
+  const q = ui.q.trim().toLowerCase();
+  return D.chapters.filter(c =>
+    (!ui.saga || c.saga === ui.saga) && (!ui.arc || c.arc === ui.arc) && (!ui.unrated || rt(c) == null) &&
+    (!q || String(c.n) === q || c.title.toLowerCase().includes(q) || charsOf(c).some(n => n.toLowerCase().includes(q))));
+}
+function chapterListHtml() {
+  const l = filteredChapters();
+  if (!l.length) return `<div class="empty">No chapters match these filters.</div>`;
+  const shown = l.slice(0, ui.limit);
+  return `<div class="list">${shown.map(c => chapterRow(c)).join("")}</div>
+    <p class="muted small" style="text-align:center;margin-top:10px">${shown.length} of ${l.length} chapters</p>
+    ${l.length > shown.length ? `<button class="btn ghost block" data-act="moreCh">Show more</button>` : ""}`;
+}
+function pageChapters() {
+  const arcs = D.arcs.filter(a => !ui.saga || a.saga === ui.saga);
+  return `<h1>Rate chapters</h1>
+  <p class="sub">Tap a chapter to rate it.</p>
+  <button class="btn ghost block" style="margin-bottom:10px" data-act="addCh">Add a new chapter</button>
+  <input class="field" type="search" placeholder="Search title, number or character" value="${esc(ui.q)}" data-bind="q" enterkeyhint="search">
+  <div class="filters">
+    <select class="field" data-bind="saga" aria-label="Saga"><option value="">All sagas</option>${D.sagas.map(s => `<option ${ui.saga === s ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
+    <select class="field" data-bind="arc" aria-label="Arc"><option value="">All arcs</option>${arcs.map(a => `<option ${ui.arc === a.name ? "selected" : ""}>${esc(a.name)}</option>`).join("")}</select>
+    <label class="check full"><input type="checkbox" data-bind="unrated" ${ui.unrated ? "checked" : ""}> Only chapters I haven't rated</label>
+  </div>
+  <div id="chlist" style="margin-top:6px">${chapterListHtml()}</div>`;
+}
+
+// --- characters ---
+function charListHtml() {
+  const q = ui.cq.trim().toLowerCase();
+  const all = D.characters.map(x => ({ ...x, k: (idx.byChar.get(x.name) || []).length })).filter(x => x.k).sort((a, b) => b.k - a.k || a.name.localeCompare(b.name));
+  const l = all.filter(x => !q || x.name.toLowerCase().includes(q));
+  if (!l.length) return `<div class="empty">No characters match “${esc(ui.cq)}”.</div>`;
+  const shown = l.slice(0, ui.cLimit);
+  return `<div class="list">${shown.map(x => `<a class="item" href="#/character/${x.slug}" style="text-decoration:none;color:inherit">
+    ${avatar(x.name)}<span class="grow"><span class="t">${esc(x.name)}</span><span class="m">${x.k} chapters, ${pct(x.k, D.chapters.length)}% of the series</span></span></a>`).join("")}</div>
+    ${l.length > shown.length ? `<button class="btn ghost block more" data-act="moreChar">Show more (${l.length - shown.length} left)</button>` : ""}`;
+}
+function pageCharacters() {
+  return `<h1>Characters</h1>
+  <p class="sub">${idx.byChar.size} characters. Pick one to see where they appear.</p>
+  <input class="field" type="search" placeholder="Search characters" value="${esc(ui.cq)}" data-bind="cq" enterkeyhint="search">
+  <div id="charlist" style="margin-top:12px">${charListHtml()}</div>`;
+}
+function presenceStrip(list) {
+  const maxN = D.chapters[D.chapters.length - 1].n, BIN = 12, bins = Math.ceil(maxN / BIN);
+  const has = new Set(list.map(c => c.n)), data = [];
+  for (let b = 0; b < bins; b++) { let k = 0, t = 0; for (let n = b * BIN + 1; n <= Math.min(maxN, (b + 1) * BIN); n++) { t++; if (has.has(n)) k++; } data.push([b * BIN + 1, Math.min(maxN, (b + 1) * BIN), k, t]); }
+  let x = 0; const bounds = []; let prev = null;
+  for (const c of D.chapters) { if (c.saga !== prev) { bounds.push([c.n, c.saga]); prev = c.saga; } }
+  const W = bins * 4, H = 56;
+  const bars = data.map((d, i) => { const h = (d[2] / d[3]) * H; return `<rect x="${i * 4 + .5}" y="${H - h}" width="3" height="${h}" rx="1" fill="var(--sea)"/>`; }).join("");
+  const lines = bounds.slice(1).map(([n]) => `<line x1="${((n - 1) / BIN) * 4}" x2="${((n - 1) / BIN) * 4}" y1="0" y2="${H + 8}" stroke="var(--line)" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join("");
+  return `<div class="strip" id="strip" data-bins='${JSON.stringify(data)}' data-sagas='${JSON.stringify(bounds)}'>
+    <svg viewBox="0 0 ${W} ${H + 10}" preserveAspectRatio="none" role="img" aria-label="Appearances across the series">${lines}<line x1="0" x2="${W}" y1="${H + .5}" y2="${H + .5}" stroke="var(--ink2)" stroke-width="1" vector-effect="non-scaling-stroke"/>${bars}</svg></div>
+    <div class="readout" id="stripread">Touch the chart to see a stretch of chapters. Gray lines mark where each saga begins.</div>`;
+}
+function pageCharacter(slug) {
+  const name = idx.bySlug.get(slug);
+  const list = name ? idx.byChar.get(name) || [] : [];
+  if (!name) return `<div class="empty">Character not found.</div>`;
+  const a = avg(list), all = avg(D.chapters);
+  const st = sagaTotals(), at = arcTotals();
+  const bySaga = grp(list, c => c.saga), byArc = grp(list, c => c.arc);
+  const sagaRows = D.sagas.map(s => ({ label: s, value: (bySaga.get(s) || []).length, total: st.get(s).length, href: `#/chapters?saga=${encodeURIComponent(s)}` }));
+  const arcGroups = D.sagas.map(s => ({ saga: s, rows: D.arcs.filter(x => x.saga === s && byArc.has(x.name)).map(x => ({ label: x.name, value: byArc.get(x.name).length, total: at.get(x.name).length })) })).filter(g => g.rows.length);
+  const absentArcs = D.arcs.filter(x => !byArc.has(x.name)).length;
+  const diff = a.avg != null && all.avg != null ? a.avg - all.avg : null;
+  return `<p style="margin:10px 0 0"><a class="link" href="#/characters">Characters</a></p>
+  <div class="row" style="gap:16px;margin-top:10px">${avatar(name, "lg")}<div class="grow"><h1 style="margin:0;font-size:40px">${esc(name)}</h1><div class="muted small">${S.cover ? "Includes cover stories" : "Main chapters only"}</div></div></div>
+  <div class="facts">
+    <div><div class="v">${list.length}</div><div class="l">chapters, ${pct(list.length, D.chapters.length)}% of the series</div></div>
+    <div><div class="v">${list.length ? list[0].n + "–" + list[list.length - 1].n : "–"}</div><div class="l">first to latest chapter</div></div>
+    <div><div class="v">${[...bySaga.keys()].length} / ${D.sagas.length}</div><div class="l">sagas appeared in</div></div>
+    <div><div class="v">${a.avg == null ? "–" : a.avg.toFixed(2)}</div><div class="l">avg rating of their chapters${diff == null ? "" : ` (${diff >= 0 ? "+" : "−"}${Math.abs(diff).toFixed(2)} vs. all)`}</div></div>
+  </div>
+  <h2>Across the series</h2><section class="card">${presenceStrip(list)}</section>
+  <h2>By saga</h2><section class="card">${hbars(sagaRows)}</section>
+  <h2>By arc</h2><section class="card">${arcGroups.map(g => `<div class="sagahead">${esc(g.saga)}</div>${hbars(g.rows)}`).join("")}
+    ${absentArcs ? `<p class="muted small" style="margin:12px 0 0">Not in ${absentArcs} of ${D.arcs.length} arcs.</p>` : ""}</section>
+  <h2>Chapters</h2>
+  ${arcGroups.map(g => g.rows.map(r => ({ ...r, saga: g.saga }))).flat().map(r => `<details class="group list" style="margin-bottom:10px"><summary><div class="group-h"><span>${esc(r.label)}</span><span>${r.value} chapters</span></div></summary>${byArc.get(r.label).map(c => chapterRow(c, { showArc: false })).join("")}</details>`).join("")}`;
+}
+function bindStrip() {
+  const el = $("#strip"); if (!el) return;
+  const bins = JSON.parse(el.dataset.bins), read = $("#stripread");
+  const upd = e => {
+    const r = el.getBoundingClientRect(), t = e.touches ? e.touches[0] : e;
+    const i = Math.max(0, Math.min(bins.length - 1, Math.floor(((t.clientX - r.left) / r.width) * bins.length)));
+    const [a, b, k, tot] = bins[i];
+    read.innerHTML = `<b>Chapters ${a}–${b}</b>: appears in ${k} of ${tot}`;
+  };
+  el.addEventListener("pointerdown", upd); el.addEventListener("pointermove", e => { if (e.buttons || e.pointerType === "touch") upd(e); });
+}
+
+// --- insights ---
+function pageInsights() {
+  const byArcMode = ui.insMode === "arc";
+  const cols = byArcMode ? D.arcs.map(a => ({ key: a.name, label: a.name })) : D.sagas.map(s => ({ key: s, label: s }));
+  const totals = byArcMode ? arcTotals() : sagaTotals();
+  const top = [...idx.byChar].sort((a, b) => b[1].length - a[1].length).slice(0, ui.insN);
+  const heat = top.map(([name, list]) => {
+    const g = grp(list, c => (byArcMode ? c.arc : c.saga));
+    return `<tr><th class="rowh" scope="row">${esc(name)}</th>${cols.map(col => {
+      const k = (g.get(col.key) || []).length, t = totals.get(col.key).length, p = k / t;
+      return `<td><button data-act="cell" data-name="${esc(name)}" data-col="${esc(col.label)}" data-k="${k}" data-t="${t}" aria-label="${esc(name)}, ${esc(col.label)}: ${k} of ${t}"
+        style="background:color-mix(in srgb, var(--sea) ${Math.round(p * 100)}%, var(--surface2));color:${p > .5 ? "var(--on-sea)" : "var(--ink)"}">${!byArcMode && k ? Math.round(p * 100) : ""}</button></td>`;
+    }).join("")}</tr>`;
+  }).join("");
+
+  // who dominates a scope
+  const scope = ui.topScope; // "" | "saga:X" | "arc:X"
+  const inScope = !scope ? D.chapters : D.chapters.filter(c => (scope.startsWith("saga:") ? c.saga : c.arc) === scope.slice(scope.indexOf(":") + 1));
+  const counts = new Map(); for (const c of inScope) for (const n of charsOf(c)) counts.set(n, (counts.get(n) || 0) + 1);
+  const topScope = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 12)
+    .map(([n, k]) => ({ label: n, value: k, total: inScope.length, text: `${k} chapters (${pct(k, inScope.length)}%)`, href: `#/character/${slugify(n)}` }));
+
+  // characters in your best chapters
+  const best = [...idx.byChar].map(([name, list]) => ({ name, ...avg(list) })).filter(x => x.n >= ui.bestMin).sort((a, b) => b.avg - a.avg).slice(0, 10);
+
+  return `<h1>Insights</h1>
+  <p class="sub">How often characters show up, and how that lines up with your ratings.</p>
+
+  <h2 style="margin-top:8px">Who appears where</h2>
+  <section class="card">
+    ${seg("insMode", [["saga", "By saga"], ["arc", "By arc"]], ui.insMode)}
+    <div class="filters" style="margin:10px 0 10px"><select class="field full" data-bind="insN" aria-label="Characters shown">${[10, 15, 25, 40].map(n => `<option value="${n}" ${ui.insN === n ? "selected" : ""}>Top ${n} characters</option>`).join("")}</select></div>
+    <div class="heat-scroll"><table class="heat ${byArcMode ? "arcs" : ""}"><thead><tr><th></th>${cols.map(c => `<th class="col">${esc(c.label)}</th>`).join("")}</tr></thead><tbody>${heat}</tbody></table></div>
+    <div class="readout" id="cellread">Tap a cell for the exact count. ${byArcMode ? "" : "Numbers are the percent of each saga's chapters."}</div>
+    <div class="legend"><span>Absent</span><span class="ramp"></span><span>In every chapter</span></div>
+  </section>
+
+  <h2>Most frequent in…</h2>
+  <select class="field" data-bind="topScope" aria-label="Saga or arc">
+    <option value="">Whole series</option>
+    <optgroup label="Sagas">${D.sagas.map(s => `<option value="saga:${esc(s)}" ${scope === "saga:" + s ? "selected" : ""}>${esc(s)}</option>`).join("")}</optgroup>
+    <optgroup label="Arcs">${D.arcs.map(a => `<option value="arc:${esc(a.name)}" ${scope === "arc:" + a.name ? "selected" : ""}>${esc(a.name)}</option>`).join("")}</optgroup>
+  </select>
+  <section class="card" style="margin-top:10px">${hbars(topScope)}</section>
+
+  <h2>Characters in your best chapters</h2>
+  <div class="filters" style="margin-top:0"><select class="field full" data-bind="bestMin" aria-label="Minimum rated chapters">${[5, 10, 20, 40].map(n => `<option value="${n}" ${ui.bestMin === n ? "selected" : ""}>At least ${n} rated chapters</option>`).join("")}</select></div>
+  <div class="list" style="margin-top:10px;padding-top:6px"><div class="axis"><span>4</span><span>6</span><span>8</span><span>10</span></div>
+    ${best.length ? best.map(x => rankRow({ label: x.name, sub: "", n: x.n, avg: x.avg, href: `#/character/${slugify(x.name)}` })).join("") : `<div class="empty">Rate more chapters, or lower the minimum.</div>`}</div>`;
+}
+
+// ---------- overlays ----------
+let sheet = null;
+function openRate(n) {
+  const c = byN[n]; if (!c) return;
+  sheet = { n, v: rt(c) };
+  drawSheet();
+}
+function drawSheet() {
+  const c = byN[sheet.n], v = sheet.v, cast = charsOf(c);
+  const again = !!$(".sheet");
+  $("#overlay").innerHTML = `<div class="scrim ${again ? "still" : ""}" data-act="closeSheet"><div class="sheet" role="dialog" aria-modal="true" aria-label="Rate chapter ${c.n}">
+    <div class="grab"></div>
+    <div class="muted small">Chapter ${c.n}${c.vol ? ", volume " + c.vol : ""}${c.date ? ", " + fmtDate(c.date) : ""}</div>
+    <h2>${esc(c.title || "Untitled")}</h2>
+    <div class="muted small">${esc(c.arc)}, ${esc(c.saga)} saga</div>
+    <div class="dial"><button class="step" data-act="nudge" data-v="-0.5" aria-label="Lower by half a point">−</button>
+      <div class="val ${v == null ? "unset" : ""}" aria-live="polite">${v == null ? "–" : v}</div>
+      <button class="step" data-act="nudge" data-v="0.5" aria-label="Raise by half a point">+</button></div>
+    <input type="range" min="1" max="11" step="0.5" value="${v ?? 7}" data-bind="slider" aria-label="Rating">
+    <div class="quick">${[5, 6, 7, 8, 9, 10].map(q => `<button data-act="setv" data-v="${q}" aria-pressed="${v === q}">${q}</button>`).join("")}</div>
+    ${cast.length ? `<div class="chips" style="margin-bottom:16px">${cast.slice(0, 14).map(n => `<span class="chip" style="min-height:28px;padding:3px 9px;font-size:13px">${esc(n)}</span>`).join("")}${cast.length > 14 ? `<span class="chip" style="min-height:28px;padding:3px 9px;font-size:13px">+${cast.length - 14}</span>` : ""}</div>` : ""}
+    <div class="actions"><button class="btn ghost" data-act="clearRating">${rt(c) == null ? "Close" : "Clear"}</button>
+      <button class="btn gold" data-act="saveRating" ${v == null ? "disabled" : ""}>Save${byN[c.n + 1] ? " and next" : ""}</button></div>
+    <button class="btn ghost block" style="margin-top:8px" data-act="editCh" data-n="${c.n}">Edit chapter details</button>
+  </div></div>`;
+}
+function closeSheet() { sheet = null; eform = null; vform = null; $("#overlay").innerHTML = ""; }
+function saveRating(next) {
+  const n = sheet.n; R[n] = sheet.v; store.set(LS_R, R);
+  toast(`Chapter ${n} rated ${sheet.v}`);
+  if (next && byN[n + 1]) { openRate(n + 1); } else closeSheet();
+  render({ keepScroll: true });
+}
+function openSettings() {
+  const json = JSON.stringify({ app: "oplog", exported: new Date().toISOString(), ratings: Object.fromEntries(D.chapters.filter(c => rt(c) != null).map(c => [c.n, rt(c)])), edits: EDITS });
+  $("#overlay").innerHTML = `<div class="scrim" data-act="closeSheet"><div class="sheet" role="dialog" aria-modal="true" aria-label="Settings"><div class="grab"></div>
+    <h2>Settings</h2>
+    <label class="check"><input type="checkbox" data-bind="cover" ${S.cover ? "checked" : ""}> Count cover-story characters in appearances</label>
+    <h2 style="font-size:20px;margin-top:20px">Back up your ratings and edits</h2>
+    <p class="muted small">Ratings and any chapters or details you added are stored on this device. Copy a backup now and then, and paste it back to restore on a new phone.</p>
+    <textarea class="field" id="bk" readonly>${esc(json)}</textarea>
+    <div class="actions" style="margin-top:8px"><button class="btn ghost" data-act="copyBk">Copy backup</button><button class="btn ghost" data-act="shareBk">Share or save</button></div>
+    <h2 style="font-size:20px;margin-top:20px">Restore</h2>
+    <textarea class="field" id="imp" placeholder="Paste a backup here"></textarea>
+    <div class="actions" style="margin-top:8px"><button class="btn ghost" data-act="resetR">Use spreadsheet ratings</button><button class="btn gold" data-act="importBk">Restore backup</button></div>
+    <button class="btn ghost block" style="margin-top:8px" data-act="discardEdits">Discard my chapter edits</button>
+    <p class="muted small" style="margin-top:14px">Data: ${D.chapters.length} chapters, built ${esc(D.generated)}.</p>
+  </div></div>`;
+}
+function toast(msg) {
+  document.querySelectorAll(".toast").forEach(t => t.remove());
+  const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; t.setAttribute("role", "status");
+  document.body.appendChild(t); setTimeout(() => t.remove(), 1800);
+}
+
+// ---------- editing chapters & volumes ----------
+function applyEdits() {
+  const ch = BASE.chapters.map(c => { const e = EDITS.chapters[c.n]; return e ? { ...c, ...e } : c; });
+  for (const a of EDITS.added) if (!baseN.has(a.n)) ch.push({ rating: null, vol: null, date: null, cover: null, coverChars: [], chars: [], title: "", ...a });
+  ch.sort((a, b) => a.n - b.n);
+  const sagas = [], arcs = [], seen = new Set(), counts = new Map();
+  for (const c of ch) {
+    if (!sagas.includes(c.saga)) sagas.push(c.saga);
+    if (!seen.has(c.saga + "\u0000" + c.arc)) { seen.add(c.saga + "\u0000" + c.arc); arcs.push({ saga: c.saga, name: c.arc }); }
+    for (const nm of [...c.chars, ...c.coverChars]) counts.set(nm, (counts.get(nm) || 0) + 1);
+  }
+  const characters = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => ({ name, slug: slugify(name) }));
+  D = { ...BASE, chapters: ch, sagas, arcs, characters };
+  byN = {}; for (const c of ch) byN[c.n] = c;
+  buildIndex();
+}
+function saveEdits() { store.set(LS_E, EDITS); applyEdits(); }
+function setFields(n, fields) {
+  if (baseN.has(n)) EDITS.chapters[n] = { ...(EDITS.chapters[n] || {}), ...fields };
+  else { const a = EDITS.added.find(x => x.n === n); if (a) Object.assign(a, fields); }
+}
+
+let eform = null, vform = null;
+function openEdit(n) {
+  const c = byN[n];
+  eform = { mode: "edit", n, newSaga: false, newArc: false,
+    f: { title: c.title, date: c.date || "", vol: c.vol ?? "", saga: c.saga, arc: c.arc, chars: [...c.chars], cover: c.cover || "", coverChars: [...c.coverChars] } };
+  drawEdit();
+}
+function openAdd() {
+  const last = D.chapters[D.chapters.length - 1];
+  eform = { mode: "new", n: last.n + 1, newSaga: false, newArc: false,
+    f: { title: "", date: new Date().toLocaleDateString("en-CA"), vol: "", saga: last.saga, arc: last.arc, chars: [], cover: "", coverChars: [] } };
+  drawEdit();
+}
+function chipEditor(key, label) {
+  const list = eform.f[key];
+  return `<div class="fld"><span class="flab">${label}</span>
+    <div class="chips" style="margin-bottom:8px">${list.map((n, i) => `<button class="chip" data-act="rmChar" data-k="${key}" data-i="${i}" aria-label="Remove ${esc(n)}">${esc(n)} <b>×</b></button>`).join("") || '<span class="muted small">None yet</span>'}</div>
+    <div class="row"><input class="field" list="chars-dl" placeholder="Add a character" data-addin="${key}" enterkeyhint="done" autocomplete="off" autocapitalize="words"><button class="btn ghost" data-act="addChar" data-k="${key}">Add</button></div></div>`;
+}
+function drawEdit() {
+  const prevScroll = $(".sheet") ? $(".sheet").scrollTop : 0, redraw = !!$(".sheet");
+  const e = eform, f = e.f, isNew = e.mode === "new", added = !baseN.has(e.n);
+  const arcOpts = D.arcs.filter(a => a.saga === f.saga);
+  const newArc = e.newArc || e.newSaga || !arcOpts.length;
+  const prev = byN[e.n - 1];
+  $("#overlay").innerHTML = `<div class="scrim ${prevScroll || redraw ? "still" : ""}"><div class="sheet" role="dialog" aria-modal="true" aria-label="${isNew ? "Add chapter" : "Edit chapter " + e.n}"><div class="grab"></div>
+    <h2>${isNew ? "Add chapter" : "Edit chapter " + e.n}</h2>
+    ${isNew ? `<div class="fld"><label class="flab" for="f-n">Chapter number</label><input class="field" id="f-n" type="number" inputmode="numeric" min="1" data-f="n" value="${e.n}"></div>` : ""}
+    <div class="fld"><label class="flab" for="f-title">Title</label><input class="field" id="f-title" data-f="title" value="${esc(f.title)}" placeholder="Chapter title" autocapitalize="words"></div>
+    <div class="filters"><div><label class="flab" for="f-date">Release date</label><input class="field" id="f-date" type="date" data-f="date" value="${esc(f.date)}"></div>
+    <div><label class="flab" for="f-vol">Volume</label><input class="field" id="f-vol" type="number" inputmode="numeric" min="1" data-f="vol" value="${esc(f.vol)}" placeholder="Not in a volume"></div></div>
+    <div class="filters"><div><label class="flab" for="f-saga">Saga</label><select class="field" id="f-saga" data-bind="fsaga">${D.sagas.map(s => `<option ${!e.newSaga && f.saga === s ? "selected" : ""}>${esc(s)}</option>`).join("")}<option value="__new" ${e.newSaga ? "selected" : ""}>New saga…</option></select></div>
+    <div><label class="flab" for="f-arc">Arc</label><select class="field" id="f-arc" data-bind="farc">${arcOpts.map(a => `<option ${!newArc && f.arc === a.name ? "selected" : ""}>${esc(a.name)}</option>`).join("")}<option value="__new" ${newArc ? "selected" : ""}>New arc…</option></select></div></div>
+    ${e.newSaga ? `<div class="fld"><label class="flab" for="f-nsaga">New saga name</label><input class="field" id="f-nsaga" data-f="saga" value="${esc(f.saga)}" autocapitalize="words"></div>` : ""}
+    ${newArc ? `<div class="fld"><label class="flab" for="f-narc">New arc name</label><input class="field" id="f-narc" data-f="arc" value="${esc(f.arc)}" autocapitalize="words"></div>` : ""}
+    ${chipEditor("chars", "Characters in this chapter")}
+    ${prev && prev.chars.length ? `<button class="btn ghost block" style="margin-top:8px;min-height:40px" data-act="copyCast">Copy cast from chapter ${prev.n}</button>` : ""}
+    <details class="fld" ${f.cover || f.coverChars.length ? "open" : ""}><summary class="flab" style="cursor:pointer;min-height:36px">Cover story (optional)</summary>
+      <input class="field" data-f="cover" value="${esc(f.cover)}" placeholder="Cover story title" aria-label="Cover story title">
+      ${chipEditor("coverChars", "Cover story characters")}</details>
+    <datalist id="chars-dl">${D.characters.map(c => `<option value="${esc(c.name)}">`).join("")}</datalist>
+    <div class="err" id="ferr" role="alert"></div>
+    <div class="actions"><button class="btn ghost" data-act="closeSheet">Cancel</button><button class="btn gold" data-act="saveEdit">${isNew ? "Add chapter" : "Save changes"}</button></div>
+    ${!isNew && added ? `<button class="btn ghost block danger" style="margin-top:8px" data-act="delCh">Delete this chapter</button>` : ""}
+    ${!isNew && !added && EDITS.chapters[e.n] ? `<button class="btn ghost block danger" style="margin-top:8px" data-act="delCh">Reset to original details</button>` : ""}
+  </div></div>`;
+  $(".sheet").scrollTop = prevScroll;
+}
+function addChars(key) {
+  const inp = $(`[data-addin="${key}"]`); if (!inp) return;
+  const known = new Map(D.characters.map(c => [c.name.toLowerCase(), c.name]));
+  for (let nm of inp.value.split(",").map(x => x.replace(/\s+/g, " ").trim()).filter(Boolean)) {
+    nm = known.get(nm.toLowerCase()) || nm;
+    if (!eform.f[key].includes(nm)) eform.f[key].push(nm);
+  }
+  drawEdit(); const again = $(`[data-addin="${key}"]`); if (again) again.focus();
+}
+function saveEdit() {
+  const e = eform, f = e.f, fail = m => { $("#ferr").textContent = m; };
+  if (!Number.isInteger(e.n) || e.n < 1) return fail("Enter a chapter number.");
+  if (e.mode === "new" && byN[e.n]) return fail(`Chapter ${e.n} already exists. Edit it from the Rate tab instead.`);
+  if (!f.saga.trim() || !f.arc.trim()) return fail("Choose or type a saga and an arc.");
+  const vol = f.vol === "" || f.vol == null ? null : parseInt(f.vol, 10);
+  if (vol !== null && !(vol >= 1)) return fail("Volume must be a number of 1 or more, or left empty.");
+  const fields = { title: f.title.trim(), date: f.date || null, vol, saga: f.saga.trim(), arc: f.arc.trim(), chars: f.chars, cover: f.cover.trim() || null, coverChars: f.coverChars };
+  if (e.mode === "new") { EDITS.added = EDITS.added.filter(a => a.n !== e.n); EDITS.added.push({ n: e.n, ...fields }); } else setFields(e.n, fields);
+  const n = e.n, isNew = e.mode === "new";
+  saveEdits(); closeSheet(); render({ keepScroll: true });
+  if (isNew) { toast(`Added chapter ${n}`); openRate(n); } else toast(`Saved chapter ${n}`);
+}
+function deleteEdit() {
+  const n = eform.n;
+  if (!baseN.has(n)) { if (!confirm(`Delete chapter ${n}? Its rating is removed too.`)) return; EDITS.added = EDITS.added.filter(a => a.n !== n); delete R[n]; store.set(LS_R, R); }
+  else { if (!confirm(`Reset chapter ${n} to the details from your spreadsheet?`)) return; delete EDITS.chapters[n]; }
+  saveEdits(); closeSheet(); toast(baseN.has(n) ? "Reset to original" : "Chapter deleted"); render({ keepScroll: true });
+}
+
+function openVol(v) {
+  const vols = D.chapters.map(c => c.vol).filter(Boolean), maxV = vols.length ? Math.max(...vols) : 0;
+  const vol = v === "new" || !v ? maxV + 1 : +v;
+  const unc = D.chapters.filter(c => !c.vol), inV = D.chapters.filter(c => c.vol === vol);
+  const from = unc.length ? unc[0].n : (inV.length ? inV[inV.length - 1].n + 1 : D.chapters[D.chapters.length - 1].n + 1);
+  const to = unc.length ? Math.min(unc[unc.length - 1].n, from + 8) : from;
+  vform = { vol, from, to }; drawVol();
+}
+function volPreview() {
+  const { vol, from, to } = vform;
+  if (!(vol >= 1)) return "Enter a volume number.";
+  if (!(from >= 1 && to >= from)) return "Enter the first and last chapter of the volume.";
+  const list = D.chapters.filter(c => c.n >= from && c.n <= to);
+  if (!list.length) return "No chapters in that range yet. Add them from the Rate tab first.";
+  const other = list.filter(c => c.vol && c.vol !== vol).length;
+  return `Puts ${list.length} chapter${list.length === 1 ? "" : "s"} (${list[0].n} to ${list[list.length - 1].n}) in volume ${vol}.${other ? ` ${other} move from another volume.` : ""}`;
+}
+function drawVol() {
+  $("#overlay").innerHTML = `<div class="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="Assign chapters to a volume"><div class="grab"></div>
+    <h2>Assign chapters to a volume</h2>
+    <p class="muted small">Use this when a new volume is released.</p>
+    <div class="fld"><label class="flab" for="v-vol">Volume number</label><input class="field" id="v-vol" type="number" inputmode="numeric" min="1" data-vf="vol" value="${Number.isNaN(vform.vol) ? "" : vform.vol}"></div>
+    <div class="filters"><div><label class="flab" for="v-from">First chapter</label><input class="field" id="v-from" type="number" inputmode="numeric" min="1" data-vf="from" value="${Number.isNaN(vform.from) ? "" : vform.from}"></div>
+    <div><label class="flab" for="v-to">Last chapter</label><input class="field" id="v-to" type="number" inputmode="numeric" min="1" data-vf="to" value="${Number.isNaN(vform.to) ? "" : vform.to}"></div></div>
+    <p class="small" id="vprev" style="margin-top:12px" aria-live="polite">${esc(volPreview())}</p>
+    <div class="actions" style="margin-top:12px"><button class="btn ghost" data-act="closeSheet">Cancel</button><button class="btn gold" data-act="saveVol">Save volume</button></div>
+  </div></div>`;
+}
+function saveVol() {
+  const { vol, from, to } = vform;
+  const list = D.chapters.filter(c => c.n >= from && c.n <= to);
+  if (!(vol >= 1) || !list.length) { $("#vprev").textContent = volPreview(); return; }
+  for (const c of list) setFields(c.n, { vol });
+  saveEdits(); closeSheet(); toast(`Volume ${vol} saved`);
+  const target = `#/volume/${vol}`;
+  if (location.hash === target) render({ keepScroll: true }); else location.hash = target;
+}
+
+// ---------- router ----------
+const scrollMem = {};
+let lastHash = "";
+function route() {
+  const h = location.hash.replace(/^#\/?/, "") || "stats";
+  const [path, qs] = h.split("?"); const parts = path.split("/");
+  return { page: parts[0], arg: parts[1] && decodeURIComponent(parts[1]), qs: new URLSearchParams(qs || "") };
+}
+function render({ keepScroll = false } = {}) {
+  if (!D) return;
+  const y = window.scrollY, r = route();
+  let html, after;
+  switch (r.page) {
+    case "volumes": html = pageVolumes(); break;
+    case "volume": html = pageVolume(r.arg); break;
+    case "chapters": {
+      if (r.qs.has("saga")) { ui.saga = r.qs.get("saga"); ui.arc = ""; ui.limit = ui.pageSize; history.replaceState(null, "", "#/chapters"); }
+      if (r.qs.has("arc")) { const a = D.arcs.find(x => x.name === r.qs.get("arc")); ui.arc = r.qs.get("arc"); ui.saga = a ? a.saga : ""; ui.limit = ui.pageSize; history.replaceState(null, "", "#/chapters"); }
+      html = pageChapters(); break; }
+    case "characters": html = pageCharacters(); break;
+    case "character": html = pageCharacter(r.arg); after = bindStrip; break;
+    case "insights": html = pageInsights(); break;
+    default: html = pageStats();
+  }
+  $("#app").innerHTML = html;
+  if (after) after();
+  const tab = r.page === "volume" ? "volumes" : r.page === "character" ? "characters" : r.page;
+  document.querySelectorAll("#tabs a").forEach(a => a.toggleAttribute("aria-current", false) || (a.dataset.tab === tab && a.setAttribute("aria-current", "page")));
+  const cur = location.hash;
+  if (keepScroll) window.scrollTo(0, y);
+  else window.scrollTo(0, scrollMem[cur] || 0);
+}
+window.addEventListener("hashchange", () => { scrollMem[lastHash] = window.__lastY || 0; lastHash = location.hash; closeSheet(); render(); });
+window.addEventListener("scroll", () => { window.__lastY = window.scrollY; }, { passive: true });
+
+// ---------- events ----------
+document.addEventListener("click", e => {
+  const el = e.target.closest("[data-act]"); if (!el) return;
+  const act = el.dataset.act, v = el.dataset.v;
+  if (act === "closeSheet") { if (e.target === el || el.classList.contains("btn")) closeSheet(); return; }
+  e.stopPropagation?.();
+  switch (act) {
+    case "rate": openRate(+el.dataset.n); break;
+    case "settings": openSettings(); break;
+    case "rankBy": ui.rankBy = v; ui.rankAll = false; render({ keepScroll: true }); break;
+    case "rankAll": ui.rankAll = !ui.rankAll; render({ keepScroll: true }); break;
+    case "vSaga": ui.vSaga = v; render({ keepScroll: true }); break;
+    case "insMode": ui.insMode = v; render({ keepScroll: true }); break;
+    case "moreCh": ui.limit += ui.pageSize; $("#chlist").innerHTML = chapterListHtml(); break;
+    case "moreChar": ui.cLimit += 80; $("#charlist").innerHTML = charListHtml(); break;
+    case "editCh": openEdit(+el.dataset.n); break;
+    case "addCh": openAdd(); break;
+    case "editVol": openVol(el.dataset.vol); break;
+    case "saveEdit": saveEdit(); break;
+    case "delCh": deleteEdit(); break;
+    case "rmChar": eform.f[el.dataset.k].splice(+el.dataset.i, 1); drawEdit(); break;
+    case "addChar": addChars(el.dataset.k); break;
+    case "copyCast": { const prev = byN[eform.n - 1]; if (prev) { for (const nm of prev.chars) if (!eform.f.chars.includes(nm)) eform.f.chars.push(nm); drawEdit(); } break; }
+    case "saveVol": saveVol(); break;
+    case "discardEdits": if (confirm("Remove all chapters you added and all chapter details you changed? Ratings are kept.")) { EDITS = { chapters: {}, added: [] }; saveEdits(); closeSheet(); toast("Chapter edits discarded"); render({ keepScroll: true }); } break;
+    case "nudge": sheet.v = Math.min(11, Math.max(1, (sheet.v ?? 7) + +v)); drawSheet(); break;
+    case "setv": sheet.v = +v; drawSheet(); break;
+    case "saveRating": saveRating(true); break;
+    case "clearRating": {
+      const c = byN[sheet.n];
+      if (rt(c) != null) { R[c.n] = null; store.set(LS_R, R); toast(`Cleared chapter ${c.n}`); render({ keepScroll: true }); }
+      closeSheet(); break; }
+    case "cell": $("#cellread").innerHTML = `<b>${esc(el.dataset.name)}</b> in ${esc(el.dataset.col)}: ${el.dataset.k} of ${el.dataset.t} chapters`; break;
+    case "copyBk": { const t = $("#bk"); t.select(); (navigator.clipboard?.writeText(t.value) || Promise.reject()).then(() => toast("Backup copied"), () => { document.execCommand("copy"); toast("Backup copied"); }); break; }
+    case "shareBk": {
+      const text = $("#bk").value;
+      if (navigator.share) navigator.share({ title: "One Piece Log backup", text }).catch(() => {});
+      else { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "application/json" })); a.download = "oplog-backup.json"; a.click(); }
+      break; }
+    case "importBk": {
+      try {
+        const obj = JSON.parse($("#imp").value.trim());
+        if (obj.app !== "oplog" || typeof obj.ratings !== "object") throw 0;
+        if (obj.edits && obj.edits.chapters && Array.isArray(obj.edits.added)) { EDITS = obj.edits; store.set(LS_E, EDITS); applyEdits(); }
+        R = {}; for (const [k, val] of Object.entries(obj.ratings)) if (byN[k] && typeof val === "number") R[k] = val;
+        // chapters rated in the spreadsheet but absent from the backup stay cleared
+        for (const c of D.chapters) if (c.rating != null && !(c.n in R)) R[c.n] = null;
+        store.set(LS_R, R); closeSheet(); toast("Backup restored"); render({ keepScroll: true });
+      } catch { toast("That isn't a valid backup"); }
+      break; }
+    case "resetR": if (confirm("Replace all ratings in the app with the ones from the spreadsheet?")) { R = {}; store.set(LS_R, R); closeSheet(); toast("Ratings reset"); render({ keepScroll: true }); } break;
+  }
+});
+document.addEventListener("input", e => {
+  const el = e.target.closest("[data-bind]"); if (!el) return;
+  const k = el.dataset.bind;
+  if (el.dataset.f) { return; }
+  if (k === "q") { ui.q = el.value; ui.limit = ui.pageSize; $("#chlist").innerHTML = chapterListHtml(); }
+  else if (k === "cq") { ui.cq = el.value; ui.cLimit = 80; $("#charlist").innerHTML = charListHtml(); }
+  else if (k === "slider") { sheet.v = +el.value; const val = $(".dial .val"); val.textContent = sheet.v; val.classList.remove("unset"); const s = $('[data-act="saveRating"]'); s.disabled = false; document.querySelectorAll(".quick button").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.v === sheet.v))); }
+});
+document.addEventListener("input", e => {
+  const el = e.target; if (!el.dataset) return;
+  if (el.dataset.f && eform) { const k = el.dataset.f; if (k === "n") eform.n = parseInt(el.value, 10); else eform.f[k] = el.value; }
+  else if (el.dataset.vf && vform) { vform[el.dataset.vf] = el.value === "" ? NaN : parseInt(el.value, 10); const pv = $("#vprev"); if (pv) pv.textContent = volPreview(); }
+});
+document.addEventListener("change", e => {
+  const el = e.target.closest("[data-bind]"); if (!el) return;
+  const k = el.dataset.bind;
+  if (k === "fsaga") { const v = el.value, f = eform.f; if (v === "__new") { eform.newSaga = true; eform.newArc = true; f.saga = ""; f.arc = ""; } else { eform.newSaga = false; eform.newArc = false; f.saga = v; const arcs = D.arcs.filter(a => a.saga === v); f.arc = arcs.length ? arcs[arcs.length - 1].name : ""; } drawEdit(); }
+  else if (k === "farc") { const v = el.value; if (v === "__new") { eform.newArc = true; eform.f.arc = ""; } else { eform.newArc = false; eform.f.arc = v; } drawEdit(); }
+  else if (k === "saga") { ui.saga = el.value; ui.arc = ""; ui.limit = ui.pageSize; render({ keepScroll: true }); }
+  else if (k === "arc") { ui.arc = el.value; ui.limit = ui.pageSize; render({ keepScroll: true }); }
+  else if (k === "unrated") { ui.unrated = el.checked; ui.limit = ui.pageSize; render({ keepScroll: true }); }
+  else if (k === "insN") { ui.insN = +el.value; render({ keepScroll: true }); }
+  else if (k === "bestMin") { ui.bestMin = +el.value; render({ keepScroll: true }); }
+  else if (k === "topScope") { ui.topScope = el.value; render({ keepScroll: true }); }
+  else if (k === "cover") { S.cover = el.checked; store.set(LS_S, S); buildIndex(); render({ keepScroll: true }); }
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.matches && e.target.matches("[data-addin]")) { e.preventDefault(); addChars(e.target.dataset.addin); return; } if (e.key === "Escape" && $("#overlay").innerHTML) closeSheet(); });
+
+// ---------- boot ----------
+fetch("data.json").then(r => r.json()).then(d => {
+  BASE = d; baseN = new Set(d.chapters.map(c => c.n));
+  applyEdits(); lastHash = location.hash; render();
+  try { navigator.storage?.persist?.(); } catch {}
+}).catch(() => { $("#app").innerHTML = `<div class="empty">Couldn't load data.json. Open this app from its web address instead of a local file.</div>`; });
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => {});
+})();

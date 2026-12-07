@@ -1,0 +1,14 @@
+{
+  "name": "One Piece Log",
+  "short_name": "OP Log",
+  "description": "Rate One Piece chapters and explore your ratings, volumes and characters.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f2233",
+  "theme_color": "#0f2233",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
