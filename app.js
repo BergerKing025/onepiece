@@ -334,6 +334,14 @@ function presenceStrip(list, isMain) {
     <svg viewBox="0 0 ${W} ${H + 10}" preserveAspectRatio="none" role="img" aria-label="Appearances across the series">${lines}<line x1="0" x2="${W}" y1="${H + .5}" y2="${H + .5}" stroke="var(--ink2)" stroke-width="1" vector-effect="non-scaling-stroke"/>${bars}</svg></div>
     <div class="readout">Gray lines mark where each saga begins.</div>`;
 }
+function aboutHtml(name) {
+  const x = (D.extras || {})[name]; if (!x) return "";
+  const rows = [["Status", x.status], ["Bounty", x.bounty ? "฿" + x.bounty.toLocaleString("en-US") : ""], ["Age", x.age], ["Birthday", x.birthday], ["Blood type", x.blood], ["From", x.origin],
+    ["Occupation", x.job && x.job.split(";").map(t => t.trim()).filter(Boolean).slice(0, 3).join(", ")]].filter(r => r[1]);
+  return `<h2>About</h2><section class="card">${x.bio ? `<p class="bio">${esc(x.bio)}</p>` : ""}
+    ${rows.length ? `<dl class="about">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(String(v))}</dd></div>`).join("")}</dl>` : ""}
+    <p class="muted small" style="margin:10px 0 0">From the One Piece wiki.</p></section>`;
+}
 function pageCharacter(slug) {
   const name = idx.bySlug.get(slug) || (() => { const o = Object.entries(BASE.renames || {}).find(([k]) => slugify(k) === slug); return o ? o[1] : undefined; })();
   if (!name) return `<div class="empty">Character not found.</div>`;
@@ -382,6 +390,7 @@ function pageCharacter(slug) {
     <div><div class="v">${[...bySaga.keys()].length} / ${D.sagas.length}</div><div class="l">sagas appeared in</div></div>
     <div><div class="v">${a.avg == null ? "–" : a.avg.toFixed(2)}</div><div class="l">avg rating of their chapters${diff == null ? "" : ` (${diff >= 0 ? "+" : "−"}${Math.abs(diff).toFixed(2)} vs. all)`}</div></div>
   </div>
+  ${aboutHtml(name)}
   ${coverHtml}
   <h2>Across the series</h2><section class="card">${key}${presenceStrip(list, isMain)}</section>
   <h2>By saga</h2><section class="card">${key}${hbars(sagaRows)}</section>

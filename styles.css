@@ -322,3 +322,9 @@ a.story .mini i { display: block; height: 100%; background: var(--c); }
 .chart-x { display: flex; justify-content: space-between; margin: 4px 0 0 22px; font-size: 11px; color: var(--ink2); }
 .legend-arcs { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; font-size: 13px; }
 .legend-arcs a { color: inherit; display: inline-flex; align-items: center; }
+
+.bio { margin: 0 0 12px; line-height: 1.5; }
+.about { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
+.about > div { min-width: 0; }
+.about dt { font-size: 12px; color: var(--ink2); }
+.about dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
