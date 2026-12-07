@@ -22,7 +22,7 @@ const store = {
 let D, byN = {}, R = store.get(LS_R, {}), S = Object.assign({ cover: true }, store.get(LS_S, {}));
 const LS_E = "oplog.edits.v1";
 let BASE, baseN = new Set();
-let IMG = { characters: [], volumes: [] }, charImgMap = new Map(), volImgMap = new Map();
+let ALIASES = {}, IMG = { characters: [], volumes: [] }, charImgMap = new Map(), volImgMap = new Map();
 let EDITS = (() => { const e = store.get(LS_E, null); return e && e.chapters && Array.isArray(e.added) ? e : { chapters: {}, added: [] }; })();
 const ui = { rankBy: "saga", rankAll: false, q: "", saga: "", arc: "", unrated: false, limit: 120, cq: "", cLimit: 80,
              vSaga: "", insMode: "saga", insN: 15, topScope: "", bestMin: 10, pageSize: 120 };
@@ -397,22 +397,26 @@ function applyEdits() {
   buildIndex(); buildImgMaps();
 }
 // Match picture files to characters/volumes. Ignores case, spaces, underscores, dashes, punctuation and file type.
-// A file matches a character when the character's name words appear in the file name, so ARAMAKI_RYOKUGYU.png
-// matches "Ryokugyu". An exact match wins, then the longest name.
+// A file matches a character when the character's name words appear in the file name, so "ALBER (KING).png"
+// matches "King". The closest file wins. images/aliases.json can give other spellings or an exact file.
 const tok = s => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter(Boolean);
+const seqAt = (hay, nd) => { for (let i = 0; i + nd.length <= hay.length; i++) if (nd.every((x, j) => hay[i + j] === x)) return i; return -1; };
 function buildImgMaps() {
   charImgMap = new Map(); volImgMap = new Map();
   for (const f of IMG.volumes) { const m = f.match(/\d+/); if (m && !volImgMap.has(+m[0])) volImgMap.set(+m[0], f); }
-  const has = (hay, nd) => { for (let i = 0; i + nd.length <= hay.length; i++) if (nd.every((x, j) => hay[i + j] === x)) return true; return false; };
-  const chars = D.characters.map(c => ({ name: c.name, t: tok(c.name) })).filter(c => c.t.length);
-  for (const f of IMG.characters) {
-    const ft = tok(f.replace(/\.[^.]+$/, "")); let best = null;
-    for (const c of chars) {
-      if (!has(ft, c.t)) continue;
-      const score = (c.t.length === ft.length ? 1000 : 0) + c.t.length * 10;
-      if (!best || score > best.score) best = { name: c.name, score };
+  const files = IMG.characters.map(f => ({ f, t: tok(f.replace(/\.[^.]+$/, "")) }));
+  for (const c of D.characters) {
+    const alt = [].concat(ALIASES[c.name] || []);
+    const exact = alt.find(a => IMG.characters.includes(a));
+    if (exact) { charImgMap.set(c.name, exact); continue; }
+    const names = [tok(c.name), ...alt.map(tok)].filter(t => t.length);
+    let best = null;
+    for (const file of files) for (const t of names) {
+      const i = seqAt(file.t, t); if (i < 0) continue;
+      const score = (t.length === file.t.length ? 1000 : 0) - (file.t.length - t.length) + (i === 0 ? 1.5 : 0);
+      if (!best || score > best.score) best = { score, f: file.f };
     }
-    if (best && !charImgMap.has(best.name)) charImgMap.set(best.name, f);
+    if (best) charImgMap.set(c.name, best.f);
   }
 }
 function saveEdits() { store.set(LS_E, EDITS); applyEdits(); }
@@ -654,7 +658,8 @@ document.addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.matches && e.target.matches("[data-addin]")) { e.preventDefault(); addChars(e.target.dataset.addin); return; } if (e.key === "Escape" && $("#overlay").innerHTML) closeSheet(); });
 
 // ---------- boot ----------
-Promise.all([fetch("data.json").then(r => r.json()), fetch("images/index.json").then(r => (r.ok ? r.json() : {})).catch(() => ({}))]).then(([d, ix]) => {
+Promise.all([fetch("data.json").then(r => r.json()), fetch("images/index.json").then(r => (r.ok ? r.json() : {})).catch(() => ({})), fetch("images/aliases.json").then(r => (r.ok ? r.json() : {})).catch(() => ({}))]).then(([d, ix, al]) => {
+  ALIASES = al || {};
   IMG = { characters: ix.characters || [], volumes: ix.volumes || [] };
   BASE = d; baseN = new Set(d.chapters.map(c => c.n));
   applyEdits(); lastHash = location.hash; render();

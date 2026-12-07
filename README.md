@@ -32,16 +32,20 @@ Deleting the home-screen app or clearing Safari website data erases the saved ra
 
 Upload picture files into the repo; no code changes needed. PNG, JPG, WEBP and GIF all work.
 
-- **Characters:** put files in `images/characters/`. Capital letters, spaces, underscores, dashes and punctuation don't matter, so `LUFFY.png`, `luffy.jpg` and `Gol D. Roger.png` all work.
-  A file matches a character when the character's name appears in the file name, so alternate names are fine: `ARAMAKI_RYOKUGYU.png` shows on Ryokugyu, `ALBER_KING.png` on King, `BABE_Mr._4.png` on Mr. 4.
-  If a file name contains two characters' names, it goes to the one with the longer, closer name.
+- **Characters:** put files in `images/characters/`. Capital letters, spaces, punctuation and parentheses don't matter, so `MONKEY D. LUFFY.png`, `luffy.jpg` and `ALBER (KING).png` all work.
+  A file matches a character when the character's name appears in the file name, so alternate names are fine: `ALBER (KING).png` shows on King, `BABE (Mr. 4).png` on Mr. 4. When several files could fit, the closest one wins.
+- **Different spelling:** if the app spells a name differently from your file (the app says "Baby 5", the file says `BABY FIVE.png`), add a line to `images/aliases.json`:
+  `"Baby 5": ["Baby Five"]`. You can also name an exact file: `"Baby 5": "BABY FIVE.png"`. A few are already filled in (Kouzuki/Kozuki, Perospero, Mansherry and others).
 - **Volume covers:** put files in `images/volumes/`. Any file name containing the volume number works: `vol-12.jpg`, `VOLUME_12.png`, `12.webp`.
 - **Squares work best** for characters (faces are cropped to a circle, slightly above center).
 - **Pictures for characters that aren't in the app yet** (for example Aladdin and Amazon) are kept. They appear as soon as you put that character in a chapter's cast (Edit chapter details).
 
-After you upload, a small GitHub Action (`.github/workflows/image-index.yml`) refreshes `images/index.json` automatically, which is the list the app reads. Give it a minute, then reopen the app twice.
-If you ever add images some other way, run `python3 scripts/build_images.py` and upload the updated `images/index.json`.
-If the Action doesn't run, check **Settings > Actions > General > Workflow permissions** and choose "Read and write permissions".
+The app finds pictures through `images/index.json`, a list of file names. A small GitHub Action (`.github/workflows/image-index.yml`) rebuilds it automatically whenever you upload into `images/`. Give it a minute, then reopen the app twice.
+The `index.json` in this download already lists the 348 file names you sent, so pictures show up as soon as the files are uploaded, even if the Action doesn't run.
+- The GitHub website accepts up to 100 files per upload, so upload in batches.
+- If the Action doesn't run, check **Settings > Actions > General > Workflow permissions** and choose "Read and write permissions".
+- If a picture with an accent in its name (for example `CORAZŌN`) doesn't show, let the Action rebuild the index; it reads the exact names GitHub stored.
+- Without the Action, run `python3 scripts/build_images.py` and upload the updated `images/index.json`.
 
 ## Adding and editing chapters in the app
 
