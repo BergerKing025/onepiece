@@ -24,7 +24,7 @@ const LS_E = "oplog.edits.v1";
 let BASE, baseN = new Set();
 let ALIASES = {}, IMG = { characters: [], volumes: [] }, charImgMap = new Map(), volImgMap = new Map();
 let EDITS = (() => { const e = store.get(LS_E, null); return e && e.chapters && Array.isArray(e.added) ? e : { chapters: {}, added: [] }; })();
-const ui = { rankBy: "saga", rankAll: false, q: "", saga: "", arc: "", unrated: false, limit: 120, cq: "", cLimit: 80,
+const ui = { rankBy: "saga", rankAll: false, q: "", saga: "", arc: "", rf: "", vol: "", sort: "n", limit: 120, cq: "", cLimit: 80,
              vSaga: "", vDone: false, vSort: "vol", insMode: "saga", insN: 15, topScope: "", bestMin: 10, pageSize: 120 };
 let idx = null; // character index, rebuilt when cover-story setting changes
 
@@ -63,11 +63,11 @@ function ratingBadge(c) {
   return `<span class="rt ${r == null ? "empty" : rateCls(r)}" style="${rateVars(r)}">${r == null ? "Rate" : r}</span>`;
 }
 function chapterRow(c, { showArc = true, tag = "" } = {}) {
-  return `<button class="item" data-act="rate" data-n="${c.n}">
+  return `<a class="item" href="#/chapter/${c.n}">
     <span class="n">${c.n}</span>
     <span class="grow"><span class="t">${esc(c.title || "Untitled")}</span>
     <span class="m">${tag ? `<span class="tag">${esc(tag)}</span>` : ""}${showArc ? esc(c.arc) + (c.vol ? ", vol. " + c.vol : "") : (c.date ? fmtDate(c.date) : "")}</span></span>
-    ${ratingBadge(c)}</button>`;
+    ${ratingBadge(c)}</a>`;
 }
 function volCoverImg(n) {
   // If no volume files are listed in images/index.json, fall back to the naming pattern Volume_001.png
@@ -206,12 +206,24 @@ function pageVolume(id) {
 }
 
 // --- chapters ---
+const RFILT = [["", "Any rating"], ["unrated", "Not rated yet"], ["rated", "Rated"], ["11", "Rated 11"], ["9", "9 to 10.5"], ["7", "7 to 8.5"], ["5", "5 to 6.5"], ["low", "Under 5"]];
+function ratingOk(r, f) {
+  if (!f) return true;
+  if (f === "unrated") return r == null;
+  if (r == null) return false;
+  return f === "rated" || (f === "11" ? r >= 11 : f === "9" ? r >= 9 && r < 11 : f === "7" ? r >= 7 && r < 9 : f === "5" ? r >= 5 && r < 7 : r < 5);
+}
 function filteredChapters() {
   const q = ui.q.trim().toLowerCase();
-  return D.chapters.filter(c =>
-    (!ui.saga || c.saga === ui.saga) && (!ui.arc || c.arc === ui.arc) && (!ui.unrated || rt(c) == null) &&
+  const l = D.chapters.filter(c =>
+    (!ui.saga || c.saga === ui.saga) && (!ui.arc || c.arc === ui.arc) && (!ui.vol || String(c.vol ?? 0) === ui.vol) && ratingOk(rt(c), ui.rf) &&
     (!q || String(c.n) === q || c.title.toLowerCase().includes(q) || charsOf(c).some(n => n.toLowerCase().includes(q))));
+  if (ui.sort === "high") l.sort((a, b) => (rt(b) ?? -1) - (rt(a) ?? -1) || a.n - b.n);
+  else if (ui.sort === "low") l.sort((a, b) => (rt(a) ?? 99) - (rt(b) ?? 99) || a.n - b.n);
+  else if (ui.sort === "new") l.reverse();
+  return l;
 }
+const filtersOn = () => !!(ui.saga || ui.arc || ui.vol || ui.rf || ui.sort !== "n");
 function chapterListHtml() {
   const l = filteredChapters();
   if (!l.length) return `<div class="empty">No chapters match these filters.</div>`;
@@ -222,15 +234,40 @@ function chapterListHtml() {
 }
 function pageChapters() {
   const arcs = D.arcs.filter(a => !ui.saga || a.saga === ui.saga);
-  return `<h1>Rate chapters</h1>
-  <p class="sub">Tap a chapter to rate it.</p>
-  <input class="field" type="search" placeholder="Search title, number or character" value="${esc(ui.q)}" data-bind="q" enterkeyhint="search">
+  const vols = volumeList().map(v => v.vol);
+  const opt = (val, label, cur) => `<option value="${esc(String(val))}" ${String(cur) === String(val) ? "selected" : ""}>${esc(label)}</option>`;
+  return `<h1 class="sr">Chapters</h1>
+  <input class="field" type="search" placeholder="Search title, number or character" aria-label="Search chapters" value="${esc(ui.q)}" data-bind="q" enterkeyhint="search" style="margin-top:12px">
   <div class="filters">
-    <select class="field" data-bind="saga" aria-label="Saga"><option value="">All sagas</option>${D.sagas.map(s => `<option ${ui.saga === s ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
-    <select class="field" data-bind="arc" aria-label="Arc"><option value="">All arcs</option>${arcs.map(a => `<option ${ui.arc === a.name ? "selected" : ""}>${esc(a.name)}</option>`).join("")}</select>
-    <label class="check full"><input type="checkbox" data-bind="unrated" ${ui.unrated ? "checked" : ""}> Only chapters I haven't rated</label>
+    <select class="field" data-bind="saga" aria-label="Saga">${opt("", "All sagas", ui.saga)}${D.sagas.map(x => opt(x, x, ui.saga)).join("")}</select>
+    <select class="field" data-bind="arc" aria-label="Arc">${opt("", "All arcs", ui.arc)}${arcs.map(a => opt(a.name, a.name, ui.arc)).join("")}</select>
+    <select class="field" data-bind="cvol" aria-label="Volume">${opt("", "All volumes", ui.vol)}${vols.map(v => opt(v, v ? "Volume " + v : "Not collected", ui.vol)).join("")}</select>
+    <select class="field" data-bind="rf" aria-label="Rating">${RFILT.map(([k, t]) => opt(k, t, ui.rf)).join("")}</select>
+    <select class="field ${filtersOn() ? "" : "full"}" data-bind="sort" aria-label="Sort by">${[["n", "Chapter order"], ["new", "Newest first"], ["high", "Highest rated"], ["low", "Lowest rated"]].map(([k, t]) => opt(k, t, ui.sort)).join("")}</select>
+    ${filtersOn() ? `<button class="btn ghost" data-act="clearF">Clear filters</button>` : ""}
   </div>
   <div id="chlist" style="margin-top:6px">${chapterListHtml()}</div>`;
+}
+function pageChapter(id) {
+  const i = D.chapters.findIndex(x => x.n === +id), c = D.chapters[i];
+  if (!c) return `<div class="empty">Chapter not found.</div>`;
+  const prev = D.chapters[i - 1], next = D.chapters[i + 1];
+  const r = rt(c);
+  const mainCast = c.chars, coverCast = c.coverChars.filter(n => !c.chars.includes(n));
+  const row = n => `<a class="item" href="#/character/${slugify(n)}" style="text-decoration:none;color:inherit">${avatar(n)}<span class="grow"><span class="t">${esc(n)}</span><span class="m">In ${(idx.byChar.get(n) || []).length || 1} chapters</span></span></a>`;
+  return `<div class="vnav"><a class="link" href="#/chapters">‹ Chapters</a>
+    <span class="vstep">${prev ? `<a class="btn ghost sm" href="#/chapter/${prev.n}">‹ ${prev.n}</a>` : ""}${next ? `<a class="btn ghost sm" href="#/chapter/${next.n}">${next.n} ›</a>` : ""}</span></div>
+  <p class="muted small" style="margin:14px 0 0">Chapter ${c.n}${c.vol ? `, <a class="link" href="#/volume/${c.vol}">volume ${c.vol}</a>` : ""}${c.date ? ", " + fmtDate(c.date) : ""}</p>
+  <h1 style="font-size:36px;margin:4px 0 6px">${esc(c.title || "Untitled")}</h1>
+  <p class="muted" style="margin:0"><a class="link" href="#/chapters?arc=${encodeURIComponent(c.arc)}">${esc(c.arc)}</a>, ${esc(c.saga)} saga</p>
+  <div class="rate-card"><span class="rt lg ${r == null ? "empty" : rateCls(r)}" style="${rateVars(r)}">${r == null ? "–" : r}</span>
+    <div class="grow"><div class="muted small">${r == null ? "Not rated yet" : "Your rating"}</div></div>
+    <button class="btn gold" data-act="rate" data-n="${c.n}">${r == null ? "Rate" : "Change"}</button></div>
+  ${c.cover ? `<p class="muted small" style="margin:14px 0 0">Cover story: <b>${esc(c.cover)}</b></p>` : ""}
+  <h2>Characters in this chapter</h2>
+  ${mainCast.length ? `<div class="list">${mainCast.map(row).join("")}</div>` : '<div class="empty">No cast recorded yet.</div>'}
+  ${coverCast.length ? `<h2>Cover story characters</h2><div class="list">${coverCast.map(row).join("")}</div>` : ""}
+  <button class="btn ghost block" style="margin-top:16px" data-act="editCh" data-n="${c.n}">Edit chapter details</button>`;
 }
 
 // --- characters ---
@@ -624,6 +661,7 @@ function render({ keepScroll = false } = {}) {
       if (r.qs.has("saga")) { ui.saga = r.qs.get("saga"); ui.arc = ""; ui.limit = ui.pageSize; history.replaceState(null, "", "#/chapters"); }
       if (r.qs.has("arc")) { const a = D.arcs.find(x => x.name === r.qs.get("arc")); ui.arc = r.qs.get("arc"); ui.saga = a ? a.saga : ""; ui.limit = ui.pageSize; history.replaceState(null, "", "#/chapters"); }
       html = pageChapters(); break; }
+    case "chapter": html = pageChapter(r.arg); break;
     case "characters": html = pageCharacters(); break;
     case "character": html = pageCharacter(r.arg); break;
     case "insights": html = pageInsights(); break;
@@ -632,7 +670,7 @@ function render({ keepScroll = false } = {}) {
   $("#app").innerHTML = html;
   if (after) after();
   document.querySelectorAll("#app .hscroll").forEach((e, i) => { if (hx[i]) e.scrollLeft = hx[i]; });
-  const tab = r.page === "volume" ? "volumes" : r.page === "character" ? "characters" : r.page;
+  const tab = r.page === "volume" ? "volumes" : r.page === "chapter" ? "chapters" : r.page === "character" ? "characters" : r.page;
   document.querySelectorAll("#tabs a").forEach(a => a.toggleAttribute("aria-current", false) || (a.dataset.tab === tab && a.setAttribute("aria-current", "page")));
   const cur = location.hash;
   if (keepScroll) window.scrollTo(0, y);
@@ -650,6 +688,7 @@ document.addEventListener("click", e => {
   switch (act) {
     case "rate": openRate(+el.dataset.n); break;
     case "settings": openSettings(); break;
+    case "clearF": ui.saga = ui.arc = ui.vol = ui.rf = ""; ui.sort = "n"; ui.limit = ui.pageSize; render({ keepScroll: true }); break;
     case "rankBy": ui.rankBy = v; ui.rankAll = false; render({ keepScroll: true }); break;
     case "rankAll": ui.rankAll = !ui.rankAll; render({ keepScroll: true }); break;
     case "vSaga": ui.vSaga = v; refreshVolumes(); break;
@@ -718,7 +757,9 @@ document.addEventListener("change", e => {
   else if (k === "farc") { const v = el.value; if (v === "__new") { eform.newArc = true; eform.f.arc = ""; } else { eform.newArc = false; eform.f.arc = v; } drawEdit(); }
   else if (k === "saga") { ui.saga = el.value; ui.arc = ""; ui.limit = ui.pageSize; render({ keepScroll: true }); }
   else if (k === "arc") { ui.arc = el.value; ui.limit = ui.pageSize; render({ keepScroll: true }); }
-  else if (k === "unrated") { ui.unrated = el.checked; ui.limit = ui.pageSize; render({ keepScroll: true }); }
+  else if (k === "cvol") { ui.vol = el.value; ui.limit = ui.pageSize; render({ keepScroll: true }); }
+  else if (k === "rf") { ui.rf = el.value; ui.limit = ui.pageSize; render({ keepScroll: true }); }
+  else if (k === "sort") { ui.sort = el.value; ui.limit = ui.pageSize; render({ keepScroll: true }); }
   else if (k === "insN") { ui.insN = +el.value; render({ keepScroll: true }); }
   else if (k === "bestMin") { ui.bestMin = +el.value; render({ keepScroll: true }); }
   else if (k === "topScope") { ui.topScope = el.value; render({ keepScroll: true }); }
