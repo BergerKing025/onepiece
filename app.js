@@ -336,7 +336,7 @@ function presenceStrip(list, isMain) {
 }
 function aboutHtml(name) {
   const x = (D.extras || {})[name]; if (!x) return "";
-  const rows = [["Status", x.status], ["Bounty", x.bounty ? "฿" + x.bounty.toLocaleString("en-US") : ""], ["Age", x.age], ["Birthday", x.birthday], ["Blood type", x.blood], ["From", x.origin],
+  const rows = [["Status", x.status], ["Age", x.age], ["Birthday", x.birthday], ["From", x.origin],
     ["Occupation", x.job && x.job.split(";").map(t => t.trim()).filter(Boolean).slice(0, 3).join(", ")]].filter(r => r[1]);
   return `<h2>About</h2><section class="card">${x.bio ? `<p class="bio">${esc(x.bio)}</p>` : ""}
     ${rows.length ? `<dl class="about">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(String(v))}</dd></div>`).join("")}</dl>` : ""}
@@ -381,7 +381,7 @@ function pageCharacter(slug) {
     ${file ? `<button class="photo-btn" data-act="zoomImg" data-f="${esc(encodeURIComponent(file))}" aria-label="View larger photo of ${esc(name)}">${photo}</button>` : photo}
     <div class="grow"><h1 style="margin:0;font-size:40px">${esc(name)}</h1>
       <div class="ctotal"><span class="v">${list.length}</span><span class="l">chapters, ${pct(list.length, D.chapters.length)}% of the series</span></div>
-      <div class="muted small" style="margin-top:4px">${S.cover ? "Includes cover stories" : "Main story only"}</div></div>
+      ${((D.extras || {})[name] || {}).bounty ? `<div class="bounty"><span class="v">฿${D.extras[name].bounty.toLocaleString("en-US")}</span><span class="l">bounty</span></div>` : ""}</div>
   </div>
   <div class="facts">
     <div><div class="v">${mainAll.length}</div><div class="l">in the main story</div></div>

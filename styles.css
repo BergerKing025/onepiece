@@ -328,3 +328,8 @@ a.story .mini i { display: block; height: 100%; background: var(--c); }
 .about > div { min-width: 0; }
 .about dt { font-size: 12px; color: var(--ink2); }
 .about dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+
+.bounty { display: flex; align-items: baseline; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.bounty .v { font-weight: 800; font-size: 20px; font-variant-numeric: tabular-nums; color: var(--ink); }
+.bounty .l { font-size: 13px; color: var(--ink2); }
+.bounty { flex-direction: column; gap: 0; }
