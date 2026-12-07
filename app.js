@@ -22,6 +22,7 @@ const store = {
 let D, byN = {}, R = store.get(LS_R, {}), S = Object.assign({ cover: true }, store.get(LS_S, {}));
 const LS_E = "oplog.edits.v1";
 let BASE, baseN = new Set();
+let IMG = { characters: [], volumes: [] }, charImgMap = new Map(), volImgMap = new Map();
 let EDITS = (() => { const e = store.get(LS_E, null); return e && e.chapters && Array.isArray(e.added) ? e : { chapters: {}, added: [] }; })();
 const ui = { rankBy: "saga", rankAll: false, q: "", saga: "", arc: "", unrated: false, limit: 120, cq: "", cLimit: 80,
              vSaga: "", insMode: "saga", insN: 15, topScope: "", bestMin: 10, pageSize: 120 };
@@ -58,9 +59,10 @@ function chapterRow(c, { showArc = true } = {}) {
     <span class="m">${showArc ? esc(c.arc) + (c.vol ? ", vol. " + c.vol : "") : (c.date ? fmtDate(c.date) : "")}</span></span>
     ${ratingBadge(c)}</button>`;
 }
-function volCoverImg(n) { return `<img src="images/volumes/vol-${n}.jpg" alt="" loading="lazy" onerror="this.remove()">`; }
+function volCoverImg(n) { const f = volImgMap.get(n); return f ? `<img src="images/volumes/${encodeURIComponent(f)}" alt="" loading="lazy" onerror="this.remove()">` : ""; }
 function avatar(name, cls = "") {
-  return `<span class="avatar ${cls}" aria-hidden="true">${esc(initials(name))}<img src="images/characters/${slugify(name)}.jpg" alt="" loading="lazy" onerror="this.remove()"></span>`;
+  const f = charImgMap.get(name);
+  return `<span class="avatar ${cls}" aria-hidden="true">${esc(initials(name))}${f ? `<img src="images/characters/${encodeURIComponent(f)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>`;
 }
 function hbars(rows) { // rows: [{label, value, total, href?, sub?}]
   return `<div class="bars">${rows.map(r => {
@@ -392,7 +394,26 @@ function applyEdits() {
   const characters = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => ({ name, slug: slugify(name) }));
   D = { ...BASE, chapters: ch, sagas, arcs, characters };
   byN = {}; for (const c of ch) byN[c.n] = c;
-  buildIndex();
+  buildIndex(); buildImgMaps();
+}
+// Match picture files to characters/volumes. Ignores case, spaces, underscores, dashes, punctuation and file type.
+// A file matches a character when the character's name words appear in the file name, so ARAMAKI_RYOKUGYU.png
+// matches "Ryokugyu". An exact match wins, then the longest name.
+const tok = s => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter(Boolean);
+function buildImgMaps() {
+  charImgMap = new Map(); volImgMap = new Map();
+  for (const f of IMG.volumes) { const m = f.match(/\d+/); if (m && !volImgMap.has(+m[0])) volImgMap.set(+m[0], f); }
+  const has = (hay, nd) => { for (let i = 0; i + nd.length <= hay.length; i++) if (nd.every((x, j) => hay[i + j] === x)) return true; return false; };
+  const chars = D.characters.map(c => ({ name: c.name, t: tok(c.name) })).filter(c => c.t.length);
+  for (const f of IMG.characters) {
+    const ft = tok(f.replace(/\.[^.]+$/, "")); let best = null;
+    for (const c of chars) {
+      if (!has(ft, c.t)) continue;
+      const score = (c.t.length === ft.length ? 1000 : 0) + c.t.length * 10;
+      if (!best || score > best.score) best = { name: c.name, score };
+    }
+    if (best && !charImgMap.has(best.name)) charImgMap.set(best.name, f);
+  }
 }
 function saveEdits() { store.set(LS_E, EDITS); applyEdits(); }
 function setFields(n, fields) {
@@ -452,7 +473,7 @@ function addChars(key) {
   const inp = $(`[data-addin="${key}"]`); if (!inp) return;
   const known = new Map(D.characters.map(c => [c.name.toLowerCase(), c.name]));
   for (let nm of inp.value.split(",").map(x => x.replace(/\s+/g, " ").trim()).filter(Boolean)) {
-    nm = known.get(nm.toLowerCase()) || nm;
+    nm = known.get(nm.toLowerCase()) || (nm === nm.toLowerCase() ? nm.replace(/(^|\s)(\S)/g, (_, a, b) => a + b.toUpperCase()) : nm);
     if (!eform.f[key].includes(nm)) eform.f[key].push(nm);
   }
   drawEdit(); const again = $(`[data-addin="${key}"]`); if (again) again.focus();
@@ -633,7 +654,8 @@ document.addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.matches && e.target.matches("[data-addin]")) { e.preventDefault(); addChars(e.target.dataset.addin); return; } if (e.key === "Escape" && $("#overlay").innerHTML) closeSheet(); });
 
 // ---------- boot ----------
-fetch("data.json").then(r => r.json()).then(d => {
+Promise.all([fetch("data.json").then(r => r.json()), fetch("images/index.json").then(r => (r.ok ? r.json() : {})).catch(() => ({}))]).then(([d, ix]) => {
+  IMG = { characters: ix.characters || [], volumes: ix.volumes || [] };
   BASE = d; baseN = new Set(d.chapters.map(c => c.n));
   applyEdits(); lastHash = location.hash; render();
   try { navigator.storage?.persist?.(); } catch {}
