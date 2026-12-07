@@ -47,10 +47,20 @@ const grp = (list, key) => { const m = new Map(); for (const c of list) { const 
 const sagaTotals = () => grp(D.chapters, c => c.saga);
 const arcTotals = () => grp(D.chapters, c => c.arc);
 
+// ---------- rating colors: red (1) to green (10); 11 is its own thing ----------
+const RSTOPS = ["#c93a3a", "#e0603f", "#e8803a", "#eda23a", "#efc23f", "#d3cf45", "#a9cf4f", "#7cc656", "#4fb85f", "#2fa866"];
+const hexMix = (a, b, t) => "#" + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, "0")).join("");
+function rateVars(v) {
+  if (v == null || v >= 11) return "";
+  const x = Math.min(10, Math.max(1, v)) - 1, i = Math.min(8, Math.floor(x));
+  return `--rb:${hexMix(RSTOPS[i], RSTOPS[i + 1], x - i)};--rf:${v < 2.6 ? "#fff" : "#10222b"}`;
+}
+const rateCls = v => (v != null && v >= 11 ? "eleven" : "");
+
 // ---------- ui atoms ----------
 function ratingBadge(c) {
   const r = rt(c);
-  return `<span class="rt ${r == null ? "empty" : ""}">${r == null ? "Rate" : r}</span>`;
+  return `<span class="rt ${r == null ? "empty" : rateCls(r)}" style="${rateVars(r)}">${r == null ? "Rate" : r}</span>`;
 }
 function chapterRow(c, { showArc = true, tag = "" } = {}) {
   return `<button class="item" data-act="rate" data-n="${c.n}">
@@ -147,7 +157,7 @@ function shelfHtml() {
   return `<div class="shelf" data-cols="${cols}">${vols.map(v => `
     <a class="vol" href="#/volume/${v.vol}" style="text-decoration:none;color:inherit">
       <div class="cover"><div class="ph"><span class="vn">${v.vol || "New"}</span><span class="sg">${esc(v.saga)}</span></div>${v.vol ? volCoverImg(v.vol) : ""}
-        ${v.avg != null ? `<span class="avg"><span class="rt">${v.avg.toFixed(1)}</span></span>` : ""}</div>
+        ${v.avg != null ? `<span class="avg"><span class="rt ${rateCls(v.avg)}" style="${rateVars(v.avg)}">${v.avg.toFixed(1)}</span></span>` : ""}</div>
       <div class="cap"><b>${v.vol ? "Vol. " + v.vol : "Uncollected"}</b><span class="muted">ch. ${v.list[0].n}–${v.list[v.list.length - 1].n}</span></div>
       <div class="mini"><i style="width:${pct(v.n, v.total)}%"></i></div></a>`).join("")}</div>`;
 }
@@ -388,15 +398,15 @@ function drawSheet() {
   const c = byN[sheet.n], v = sheet.v, cast = charsOf(c);
   const again = !!$(".sheet");
   $("#overlay").innerHTML = `<div class="scrim ${again ? "still" : ""}" data-act="closeSheet"><div class="sheet" role="dialog" aria-modal="true" aria-label="Rate chapter ${c.n}">
-    <div class="grab"></div>
+    <div class="grab"></div><button class="sheet-x" data-act="closeSheet" aria-label="Close">×</button>
     <div class="muted small">Chapter ${c.n}${c.vol ? ", volume " + c.vol : ""}${c.date ? ", " + fmtDate(c.date) : ""}</div>
     <h2>${esc(c.title || "Untitled")}</h2>
     <div class="muted small">${esc(c.arc)}, ${esc(c.saga)} saga</div>
     <div class="dial"><button class="step" data-act="nudge" data-v="-0.5" aria-label="Lower by half a point">−</button>
-      <div class="val ${v == null ? "unset" : ""}" aria-live="polite">${v == null ? "–" : v}</div>
+      <div class="val ${v == null ? "unset" : rateCls(v)}" style="${rateVars(v)}" aria-live="polite">${v == null ? "–" : v}</div>
       <button class="step" data-act="nudge" data-v="0.5" aria-label="Raise by half a point">+</button></div>
-    <input type="range" min="1" max="11" step="0.5" value="${v ?? 7}" data-bind="slider" aria-label="Rating">
-    <div class="quick">${[5, 6, 7, 8, 9, 10].map(q => `<button data-act="setv" data-v="${q}" aria-pressed="${v === q}">${q}</button>`).join("")}</div>
+    <input type="range" min="1" max="11" step="0.5" value="${v ?? 7}" data-bind="slider" aria-label="Rating" style="accent-color:${v == null ? "var(--gold)" : v >= 11 ? "#c026d3" : (rateVars(v).match(/#[0-9a-f]{6}/) || [])[0]}">
+    <div class="quick">${[5, 6, 7, 8, 9, 10, 11].map(q => `<button class="${rateCls(q)}" data-act="setv" data-v="${q}" aria-pressed="${v === q}" ${v === q ? `style="${rateVars(q)}"` : ""}>${q}</button>`).join("")}</div>
     ${cast.length ? `<div class="chips" style="margin-bottom:16px">${cast.slice(0, 14).map(n => `<span class="chip" style="min-height:28px;padding:3px 9px;font-size:13px">${esc(n)}</span>`).join("")}${cast.length > 14 ? `<span class="chip" style="min-height:28px;padding:3px 9px;font-size:13px">+${cast.length - 14}</span>` : ""}</div>` : ""}
     <div class="actions"><button class="btn ghost" data-act="clearRating">${rt(c) == null ? "Close" : "Clear"}</button>
       <button class="btn gold" data-act="saveRating" ${v == null ? "disabled" : ""}>Save${byN[c.n + 1] ? " and next" : ""}</button></div>
@@ -412,7 +422,7 @@ function saveRating(next) {
 }
 function openSettings() {
   const json = JSON.stringify({ app: "oplog", exported: new Date().toISOString(), ratings: Object.fromEntries(D.chapters.filter(c => rt(c) != null).map(c => [c.n, rt(c)])), edits: EDITS });
-  $("#overlay").innerHTML = `<div class="scrim" data-act="closeSheet"><div class="sheet" role="dialog" aria-modal="true" aria-label="Settings"><div class="grab"></div>
+  $("#overlay").innerHTML = `<div class="scrim" data-act="closeSheet"><div class="sheet" role="dialog" aria-modal="true" aria-label="Settings"><div class="grab"></div><button class="sheet-x" data-act="closeSheet" aria-label="Close">×</button>
     <h2>Settings</h2>
     <label class="check"><input type="checkbox" data-bind="cover" ${S.cover ? "checked" : ""}> Count cover-story characters in appearances</label>
     <h2 style="font-size:20px;margin-top:20px">Add or change</h2>
@@ -504,7 +514,7 @@ function drawEdit() {
   const arcOpts = D.arcs.filter(a => a.saga === f.saga);
   const newArc = e.newArc || e.newSaga || !arcOpts.length;
   const prev = byN[e.n - 1];
-  $("#overlay").innerHTML = `<div class="scrim ${prevScroll || redraw ? "still" : ""}"><div class="sheet" role="dialog" aria-modal="true" aria-label="${isNew ? "Add chapter" : "Edit chapter " + e.n}"><div class="grab"></div>
+  $("#overlay").innerHTML = `<div class="scrim ${prevScroll || redraw ? "still" : ""}"><div class="sheet" role="dialog" aria-modal="true" aria-label="${isNew ? "Add chapter" : "Edit chapter " + e.n}"><div class="grab"></div><button class="sheet-x" data-act="closeSheet" aria-label="Close">×</button>
     <h2>${isNew ? "Add chapter" : "Edit chapter " + e.n}</h2>
     ${isNew ? `<div class="fld"><label class="flab" for="f-n">Chapter number</label><input class="field" id="f-n" type="number" inputmode="numeric" min="1" data-f="n" value="${e.n}"></div>` : ""}
     <div class="fld"><label class="flab" for="f-title">Title</label><input class="field" id="f-title" data-f="title" value="${esc(f.title)}" placeholder="Chapter title" autocapitalize="words"></div>
@@ -574,7 +584,7 @@ function volPreview() {
   return `Puts ${list.length} chapter${list.length === 1 ? "" : "s"} (${list[0].n} to ${list[list.length - 1].n}) in volume ${vol}.${other ? ` ${other} move from another volume.` : ""}`;
 }
 function drawVol() {
-  $("#overlay").innerHTML = `<div class="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="Assign chapters to a volume"><div class="grab"></div>
+  $("#overlay").innerHTML = `<div class="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="Assign chapters to a volume"><div class="grab"></div><button class="sheet-x" data-act="closeSheet" aria-label="Close">×</button>
     <h2>Assign chapters to a volume</h2>
     <p class="muted small">Use this when a new volume is released.</p>
     <div class="fld"><label class="flab" for="v-vol">Volume number</label><input class="field" id="v-vol" type="number" inputmode="numeric" min="1" data-vf="vol" value="${Number.isNaN(vform.vol) ? "" : vform.vol}"></div>
@@ -635,7 +645,7 @@ window.addEventListener("scroll", () => { window.__lastY = window.scrollY; }, { 
 document.addEventListener("click", e => {
   const el = e.target.closest("[data-act]"); if (!el) return;
   const act = el.dataset.act, v = el.dataset.v;
-  if (act === "closeSheet") { if (e.target === el || el.classList.contains("btn") || el.dataset.any) closeSheet(); return; }
+  if (act === "closeSheet") { if (e.target === el || el.classList.contains("btn") || el.classList.contains("sheet-x") || el.dataset.any) closeSheet(); return; }
   e.stopPropagation?.();
   switch (act) {
     case "rate": openRate(+el.dataset.n); break;
