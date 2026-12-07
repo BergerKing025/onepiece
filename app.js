@@ -52,11 +52,11 @@ function ratingBadge(c) {
   const r = rt(c);
   return `<span class="rt ${r == null ? "empty" : ""}">${r == null ? "Rate" : r}</span>`;
 }
-function chapterRow(c, { showArc = true } = {}) {
+function chapterRow(c, { showArc = true, tag = "" } = {}) {
   return `<button class="item" data-act="rate" data-n="${c.n}">
     <span class="n">${c.n}</span>
     <span class="grow"><span class="t">${esc(c.title || "Untitled")}</span>
-    <span class="m">${showArc ? esc(c.arc) + (c.vol ? ", vol. " + c.vol : "") : (c.date ? fmtDate(c.date) : "")}</span></span>
+    <span class="m">${tag ? `<span class="tag">${esc(tag)}</span>` : ""}${showArc ? esc(c.arc) + (c.vol ? ", vol. " + c.vol : "") : (c.date ? fmtDate(c.date) : "")}</span></span>
     ${ratingBadge(c)}</button>`;
 }
 function volCoverImg(n) { const f = volImgMap.get(n); return f ? `<img src="images/volumes/${encodeURIComponent(f)}" alt="" loading="lazy" onerror="this.remove()">` : ""; }
@@ -64,12 +64,13 @@ function avatar(name, cls = "") {
   const f = charImgMap.get(name);
   return `<span class="avatar ${cls}" aria-hidden="true">${esc(initials(name))}${f ? `<img src="images/characters/${encodeURIComponent(f)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>`;
 }
-function hbars(rows) { // rows: [{label, value, total, href?, sub?}]
+function hbars(rows) { // rows: [{label, value, total, main?, cover?, href?, text?}]
   return `<div class="bars">${rows.map(r => {
-    const tag = r.href ? "a" : "div";
+    const tag = r.href ? "a" : "div", w = v => (r.total ? (v / r.total) * 100 : 0);
+    const fill = r.main != null ? `<i style="width:${w(r.main)}%"></i><i class="cv" style="width:${w(r.cover)}%"></i>` : `<i style="width:${Math.max(w(r.value), r.value ? 1.5 : 0)}%"></i>`;
     return `<${tag} class="b" ${r.href ? `href="${r.href}"` : ""} style="text-decoration:none;color:inherit">
-      <span class="top2"><span class="nm">${esc(r.label)}</span><span class="vl">${r.text ?? `${r.value} / ${r.total}`}</span></span>
-      <span class="track"><i style="width:${Math.max(r.total ? (r.value / r.total) * 100 : 0, r.value ? 1.5 : 0)}%"></i></span></${tag}>`;
+      <span class="top2"><span class="nm">${esc(r.label)}</span><span class="vl">${r.text ?? `${r.value} / ${r.total}${r.cover ? ` (${r.main} main, ${r.cover} cover)` : ""}`}</span></span>
+      <span class="track">${fill}</span></${tag}>`;
   }).join("")}</div>`;
 }
 const seg = (name, opts, cur) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button data-act="${name}" data-v="${v}" aria-pressed="${String(cur) === String(v)}">${l}</button>`).join("")}</div>`;
@@ -223,44 +224,79 @@ function pageCharacters() {
   <input class="field" type="search" placeholder="Search characters" value="${esc(ui.cq)}" data-bind="cq" enterkeyhint="search">
   <div id="charlist" style="margin-top:12px">${charListHtml()}</div>`;
 }
-function presenceStrip(list) {
+function presenceStrip(list, isMain) {
   const maxN = D.chapters[D.chapters.length - 1].n, BIN = 12, bins = Math.ceil(maxN / BIN);
-  const has = new Set(list.map(c => c.n)), data = [];
-  for (let b = 0; b < bins; b++) { let k = 0, t = 0; for (let n = b * BIN + 1; n <= Math.min(maxN, (b + 1) * BIN); n++) { t++; if (has.has(n)) k++; } data.push([b * BIN + 1, Math.min(maxN, (b + 1) * BIN), k, t]); }
-  let x = 0; const bounds = []; let prev = null;
+  const mainSet = new Set(list.filter(isMain).map(c => c.n)), anySet = new Set(list.map(c => c.n)), data = [];
+  for (let b = 0; b < bins; b++) {
+    let m = 0, cv = 0, t = 0;
+    for (let n = b * BIN + 1; n <= Math.min(maxN, (b + 1) * BIN); n++) { t++; if (mainSet.has(n)) m++; else if (anySet.has(n)) cv++; }
+    data.push([b * BIN + 1, Math.min(maxN, (b + 1) * BIN), m, cv, t]);
+  }
+  const bounds = []; let prev = null;
   for (const c of D.chapters) { if (c.saga !== prev) { bounds.push([c.n, c.saga]); prev = c.saga; } }
   const W = bins * 4, H = 56;
-  const bars = data.map((d, i) => { const h = (d[2] / d[3]) * H; return `<rect x="${i * 4 + .5}" y="${H - h}" width="3" height="${h}" rx="1" fill="var(--sea)"/>`; }).join("");
+  const bars = data.map((d, i) => { const hm = (d[2] / d[4]) * H, hc = (d[3] / d[4]) * H;
+    return `<rect x="${i * 4 + .5}" y="${H - hm}" width="3" height="${hm}" rx="1" fill="var(--sea)"/><rect x="${i * 4 + .5}" y="${H - hm - hc}" width="3" height="${hc}" rx="1" fill="var(--gold)"/>`; }).join("");
   const lines = bounds.slice(1).map(([n]) => `<line x1="${((n - 1) / BIN) * 4}" x2="${((n - 1) / BIN) * 4}" y1="0" y2="${H + 8}" stroke="var(--line)" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join("");
-  return `<div class="strip" id="strip" data-bins='${JSON.stringify(data)}' data-sagas='${JSON.stringify(bounds)}'>
+  return `<div class="strip" id="strip" data-bins='${JSON.stringify(data)}'>
     <svg viewBox="0 0 ${W} ${H + 10}" preserveAspectRatio="none" role="img" aria-label="Appearances across the series">${lines}<line x1="0" x2="${W}" y1="${H + .5}" y2="${H + .5}" stroke="var(--ink2)" stroke-width="1" vector-effect="non-scaling-stroke"/>${bars}</svg></div>
     <div class="readout" id="stripread">Touch the chart to see a stretch of chapters. Gray lines mark where each saga begins.</div>`;
 }
 function pageCharacter(slug) {
   const name = idx.bySlug.get(slug);
-  const list = name ? idx.byChar.get(name) || [] : [];
   if (!name) return `<div class="empty">Character not found.</div>`;
+  const mainAll = D.chapters.filter(c => c.chars.includes(name));
+  const coverAll = D.chapters.filter(c => c.coverChars.includes(name));
+  const mainSet = new Set(mainAll.map(c => c.n));
+  const isMain = c => mainSet.has(c.n);
+  const list = S.cover ? D.chapters.filter(c => mainSet.has(c.n) || c.coverChars.includes(name)) : mainAll;
+  const twoTone = S.cover && coverAll.length > 0;
   const a = avg(list), all = avg(D.chapters);
   const st = sagaTotals(), at = arcTotals();
   const bySaga = grp(list, c => c.saga), byArc = grp(list, c => c.arc);
-  const sagaRows = D.sagas.map(s => ({ label: s, value: (bySaga.get(s) || []).length, total: st.get(s).length, href: `#/chapters?saga=${encodeURIComponent(s)}` }));
-  const arcGroups = D.sagas.map(s => ({ saga: s, rows: D.arcs.filter(x => x.saga === s && byArc.has(x.name)).map(x => ({ label: x.name, value: byArc.get(x.name).length, total: at.get(x.name).length })) })).filter(g => g.rows.length);
+  const split = l => (twoTone ? { main: l.filter(isMain).length, cover: l.filter(c => !isMain(c)).length } : {});
+  const sagaRows = D.sagas.map(s => { const l = bySaga.get(s) || []; return { label: s, value: l.length, ...split(l), total: st.get(s).length, href: `#/chapters?saga=${encodeURIComponent(s)}` }; });
+  const arcGroups = D.sagas.map(s => ({ saga: s, rows: D.arcs.filter(x => x.saga === s && byArc.has(x.name)).map(x => { const l = byArc.get(x.name); return { label: x.name, value: l.length, ...split(l), total: at.get(x.name).length }; }) })).filter(g => g.rows.length);
   const absentArcs = D.arcs.filter(x => !byArc.has(x.name)).length;
   const diff = a.avg != null && all.avg != null ? a.avg - all.avg : null;
+  const stories = [...grp(coverAll, c => c.cover || "Untitled cover story")];
+  const tagFor = c => (!isMain(c) ? `Cover story: ${c.cover || "untitled"}` : S.cover && c.coverChars.includes(name) ? `Also in cover story: ${c.cover || "untitled"}` : "");
+  const key = twoTone ? `<div class="key"><span><i></i>Main story</span><span><i class="cv"></i>Cover story only</span></div>` : "";
+  const file = charImgMap.get(name);
+  const photo = avatar(name, "xl");
+
+  const coverHtml = stories.length ? `<h2>Cover stories</h2>
+    <p class="muted small" style="margin:-4px 0 10px">${esc(name)} appears in ${coverAll.length} chapter${coverAll.length === 1 ? "" : "s"} through ${stories.length} cover stor${stories.length === 1 ? "y" : "ies"}. ${S.cover ? "These are included in the totals and charts on this page." : "These are not counted in the totals on this page. Settings turns them on."}</p>
+    ${stories.map(([title, l]) => {
+      const others = new Map(); for (const c of l) for (const n of c.coverChars) if (n !== name) others.set(n, (others.get(n) || 0) + 1);
+      const w = [...others].sort((x, y) => y[1] - x[1]).slice(0, 5).map(x => x[0]);
+      const sg = [...new Set(l.map(c => c.saga))];
+      return `<details class="group list" style="margin-bottom:10px"><summary><div class="group-h"><span>${esc(title)}</span><span style="white-space:nowrap">${l.length} chapter${l.length === 1 ? "" : "s"}</span></div></summary>
+        <div class="item" style="min-height:0;display:block"><span class="m">Chapters ${l[0].n} to ${l[l.length - 1].n}, ${esc(sg.join(" / "))}.${w.length ? ` Also featuring ${esc(w.join(", "))}.` : ""}</span></div>
+        ${l.map(c => chapterRow(c, { showArc: false, tag: isMain(c) ? "Also in main story" : "" })).join("")}</details>`;
+    }).join("")}` : "";
+
   return `<p style="margin:10px 0 0"><a class="link" href="#/characters">Characters</a></p>
-  <div class="row" style="gap:16px;margin-top:10px">${avatar(name, "lg")}<div class="grow"><h1 style="margin:0;font-size:40px">${esc(name)}</h1><div class="muted small">${S.cover ? "Includes cover stories" : "Main chapters only"}</div></div></div>
+  <div class="row" style="gap:16px;margin-top:10px;align-items:flex-start">
+    ${file ? `<button class="photo-btn" data-act="zoomImg" data-f="${esc(encodeURIComponent(file))}" aria-label="View larger photo of ${esc(name)}">${photo}</button>` : photo}
+    <div class="grow"><h1 style="margin:0;font-size:40px">${esc(name)}</h1>
+      <div class="muted small" style="margin-top:6px">${S.cover ? "Totals include cover stories" : "Totals are main story only"}</div></div>
+  </div>
   <div class="facts">
-    <div><div class="v">${list.length}</div><div class="l">chapters, ${pct(list.length, D.chapters.length)}% of the series</div></div>
+    <div><div class="v">${list.length}</div><div class="l">chapters in total, ${pct(list.length, D.chapters.length)}% of the series</div></div>
+    <div><div class="v">${mainAll.length}</div><div class="l">in the main story</div></div>
+    <div><div class="v">${coverAll.length}</div><div class="l">${coverAll.length ? `in ${stories.length} cover stor${stories.length === 1 ? "y" : "ies"}${S.cover ? "" : ", not counted in the total"}` : "in cover stories"}</div></div>
     <div><div class="v">${list.length ? list[0].n + "–" + list[list.length - 1].n : "–"}</div><div class="l">first to latest chapter</div></div>
     <div><div class="v">${[...bySaga.keys()].length} / ${D.sagas.length}</div><div class="l">sagas appeared in</div></div>
     <div><div class="v">${a.avg == null ? "–" : a.avg.toFixed(2)}</div><div class="l">avg rating of their chapters${diff == null ? "" : ` (${diff >= 0 ? "+" : "−"}${Math.abs(diff).toFixed(2)} vs. all)`}</div></div>
   </div>
-  <h2>Across the series</h2><section class="card">${presenceStrip(list)}</section>
-  <h2>By saga</h2><section class="card">${hbars(sagaRows)}</section>
-  <h2>By arc</h2><section class="card">${arcGroups.map(g => `<div class="sagahead">${esc(g.saga)}</div>${hbars(g.rows)}`).join("")}
+  ${coverHtml}
+  <h2>Across the series</h2><section class="card">${key}${presenceStrip(list, isMain)}</section>
+  <h2>By saga</h2><section class="card">${key}${hbars(sagaRows)}</section>
+  <h2>By arc</h2><section class="card">${key}${arcGroups.map(g => `<div class="sagahead">${esc(g.saga)}</div>${hbars(g.rows)}`).join("")}
     ${absentArcs ? `<p class="muted small" style="margin:12px 0 0">Not in ${absentArcs} of ${D.arcs.length} arcs.</p>` : ""}</section>
   <h2>Chapters</h2>
-  ${arcGroups.map(g => g.rows.map(r => ({ ...r, saga: g.saga }))).flat().map(r => `<details class="group list" style="margin-bottom:10px"><summary><div class="group-h"><span>${esc(r.label)}</span><span>${r.value} chapters</span></div></summary>${byArc.get(r.label).map(c => chapterRow(c, { showArc: false })).join("")}</details>`).join("")}`;
+  ${arcGroups.map(g => g.rows.map(r => ({ ...r }))).flat().map(r => `<details class="group list" style="margin-bottom:10px"><summary><div class="group-h"><span>${esc(r.label)}</span><span>${r.value} chapters${r.cover ? `, ${r.cover} cover` : ""}</span></div></summary>${byArc.get(r.label).map(c => chapterRow(c, { showArc: false, tag: tagFor(c) })).join("")}</details>`).join("")}`;
 }
 function bindStrip() {
   const el = $("#strip"); if (!el) return;
@@ -268,8 +304,8 @@ function bindStrip() {
   const upd = e => {
     const r = el.getBoundingClientRect(), t = e.touches ? e.touches[0] : e;
     const i = Math.max(0, Math.min(bins.length - 1, Math.floor(((t.clientX - r.left) / r.width) * bins.length)));
-    const [a, b, k, tot] = bins[i];
-    read.innerHTML = `<b>Chapters ${a}–${b}</b>: appears in ${k} of ${tot}`;
+    const [a, b, m, cv, tot] = bins[i];
+    read.innerHTML = `<b>Chapters ${a} to ${b}</b>: main story in ${m} of ${tot}${cv ? `, cover story only in ${cv}` : ""}`;
   };
   el.addEventListener("pointerdown", upd); el.addEventListener("pointermove", e => { if (e.buttons || e.pointerType === "touch") upd(e); });
 }
@@ -579,7 +615,7 @@ window.addEventListener("scroll", () => { window.__lastY = window.scrollY; }, { 
 document.addEventListener("click", e => {
   const el = e.target.closest("[data-act]"); if (!el) return;
   const act = el.dataset.act, v = el.dataset.v;
-  if (act === "closeSheet") { if (e.target === el || el.classList.contains("btn")) closeSheet(); return; }
+  if (act === "closeSheet") { if (e.target === el || el.classList.contains("btn") || el.dataset.any) closeSheet(); return; }
   e.stopPropagation?.();
   switch (act) {
     case "rate": openRate(+el.dataset.n); break;
@@ -590,6 +626,7 @@ document.addEventListener("click", e => {
     case "insMode": ui.insMode = v; render({ keepScroll: true }); break;
     case "moreCh": ui.limit += ui.pageSize; $("#chlist").innerHTML = chapterListHtml(); break;
     case "moreChar": ui.cLimit += 80; $("#charlist").innerHTML = charListHtml(); break;
+    case "zoomImg": $("#overlay").innerHTML = `<div class="scrim" data-act="closeSheet" style="align-items:center;padding:20px"><img class="zoom" data-act="closeSheet" data-any="1" src="images/characters/${el.dataset.f}" alt="Character photo"></div>`; break;
     case "editCh": openEdit(+el.dataset.n); break;
     case "addCh": openAdd(); break;
     case "editVol": openVol(el.dataset.vol); break;

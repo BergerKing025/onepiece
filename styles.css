@@ -244,3 +244,17 @@ input[type=date].field { min-height: 44px; }
 .scrim.still, .scrim.still .sheet { animation: none; }
 
 .avatar img { object-position: 50% 35%; }
+
+/* ---------- cover stories, bigger photos ---------- */
+.avatar { width: 58px; height: 58px; font-size: 22px; }
+.avatar.xl { width: 172px; height: 172px; border-radius: 26px; font-size: 64px; box-shadow: var(--shadow); }
+.photo-btn { flex: none; border-radius: 26px; display: block; }
+.zoom { max-width: 100%; max-height: 86vh; border-radius: 20px; background: var(--surface); box-shadow: 0 20px 60px rgba(0,0,0,.5); animation: rise .2s ease-out; }
+.track { display: flex; gap: 2px; }
+.track i.cv { background: var(--gold); border-radius: 0 4px 4px 0; }
+.key { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--ink2); margin-bottom: 10px; }
+.key i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; background: var(--sea); }
+.key i.cv { background: var(--gold); }
+.tag { display: inline; padding: 1px 7px; margin-right: 6px; border-radius: 6px; background: var(--gold); color: var(--on-gold); font-size: 12px; font-weight: 700; }
+.group-h { gap: 12px; text-align: left; }
+.group-h > span:first-child { min-width: 0; }
