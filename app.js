@@ -335,7 +335,7 @@ function presenceStrip(list, isMain) {
     <div class="readout">Gray lines mark where each saga begins.</div>`;
 }
 function pageCharacter(slug) {
-  const name = idx.bySlug.get(slug);
+  const name = idx.bySlug.get(slug) || (() => { const o = Object.entries(BASE.renames || {}).find(([k]) => slugify(k) === slug); return o ? o[1] : undefined; })();
   if (!name) return `<div class="empty">Character not found.</div>`;
   const mainAll = D.chapters.filter(c => c.chars.includes(name));
   const coverAll = D.chapters.filter(c => c.coverChars.includes(name));
@@ -585,6 +585,9 @@ function toast(msg) {
 
 // ---------- editing chapters & volumes ----------
 function applyEdits() {
+  const RN = BASE.renames || {}, mapN = l => (Array.isArray(l) ? l.map(n => RN[n] || n) : l);
+  for (const e of Object.values(EDITS.chapters)) { if (e.chars) e.chars = mapN(e.chars); if (e.coverChars) e.coverChars = mapN(e.coverChars); }
+  for (const a of EDITS.added) { if (a.chars) a.chars = mapN(a.chars); if (a.coverChars) a.coverChars = mapN(a.coverChars); }
   const ch = BASE.chapters.map(c => { const e = EDITS.chapters[c.n]; return e ? { ...c, ...e } : c; });
   for (const a of EDITS.added) if (!baseN.has(a.n)) ch.push({ rating: null, vol: null, date: null, cover: null, coverChars: [], chars: [], title: "", ...a });
   ch.sort((a, b) => a.n - b.n);
@@ -609,7 +612,8 @@ function buildImgMaps() {
   for (const f of IMG.volumes) { const m = f.match(/\d+/); if (m && !volImgMap.has(+m[0])) volImgMap.set(+m[0], f); }
   const files = IMG.characters.map(f => ({ f, t: tok(f.replace(/\.[^.]+$/, "")) }));
   for (const c of D.characters) {
-    const alt = [].concat(ALIASES[c.name] || []);
+    const old = Object.keys(BASE.renames || {}).find(k => BASE.renames[k] === c.name);
+    const alt = [].concat(ALIASES[c.name] || (old && ALIASES[old]) || [], old ? [old] : []);
     const exact = alt.find(a => IMG.characters.includes(a));
     if (exact) { charImgMap.set(c.name, exact); continue; }
     const names = [tok(c.name), ...alt.map(tok)].filter(t => t.length);
