@@ -296,3 +296,8 @@ a.item { text-decoration: none; color: inherit; }
 .rate-card { display: flex; align-items: center; gap: 14px; margin-top: 16px; padding: 12px 14px; background: var(--surface); border-radius: 16px; }
 .debut { flex: none; padding: 4px 10px; border-radius: 999px; background: var(--gold); color: var(--on-gold); font-weight: 800; font-size: 12px; }
 .item.is-debut { box-shadow: inset 4px 0 0 var(--gold); }
+
+a, a:hover { text-decoration: none; }
+.vnav.solo { margin: 0 0 10px; }
+.vnav.solo .vstep { width: 100%; justify-content: space-between; }
+.photo-btn.hero-cover { display: block; padding: 0; background: none; border: 0; border-radius: 0; }

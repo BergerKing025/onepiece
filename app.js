@@ -150,7 +150,7 @@ function volumeList() {
 }
 function shelfHtml() {
   let vols = volumeList().filter(v => !ui.vSaga || v.list.some(c => c.saga === ui.vSaga));
-  if (ui.vDone) vols = vols.filter(v => v.vol && v.total && v.n === v.total);
+  if (ui.vDone) vols = vols.filter(v => v.vol && v.n < v.total);
   if (ui.vSort === "rating") vols = vols.filter(v => v.avg != null).sort((a, b) => b.avg - a.avg || a.vol - b.vol).concat(vols.filter(v => v.avg == null));
   if (!vols.length) return `<div class="empty">No volumes match.</div>`;
   const cols = Math.min(5, Math.max(1, +S.cols || 3));
@@ -164,7 +164,7 @@ function shelfHtml() {
 function pageVolumes() {
   return `<div class="hscroll vtop" id="vsagas"><button class="chip" data-act="vSaga" data-v="" aria-pressed="${!ui.vSaga}">All</button>
     ${D.sagas.map(s => `<button class="chip" data-act="vSaga" data-v="${esc(s)}" aria-pressed="${ui.vSaga === s}">${esc(s)}</button>`).join("")}</div>
-  <div class="vtools">${seg("vDone", [["0", "All"], ["1", "Completed"]], ui.vDone ? "1" : "0", "Show")}${seg("vSort", [["vol", "Volume"], ["rating", "Rating"]], ui.vSort, "Sort by")}<button class="btn ghost sm cols" data-act="vCols" aria-label="Covers per row: ${S.cols}. Tap to change">▦ ${S.cols}</button></div>
+  <div class="vtools">${seg("vDone", [["0", "All"], ["1", "Unrated"]], ui.vDone ? "1" : "0", "Show")}${seg("vSort", [["vol", "Volume"], ["rating", "Rating"]], ui.vSort, "Sort by")}<button class="btn ghost sm cols" data-act="vCols" aria-label="Covers per row: ${S.cols}. Tap to change">▦ ${S.cols}</button></div>
   <div id="shelfwrap">${shelfHtml()}</div>`;
 }
 // Update the shelf and the pressed states in place, so the saga strip keeps its scroll position.
@@ -188,17 +188,19 @@ function pageVolume(id) {
   const castList = [...cast].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]));
   const vols = volumeList().map(v => v.vol); const i = vols.indexOf(vol);
   const prev = i > 0 ? vols[i - 1] : null, next = i < vols.length - 1 ? vols[i + 1] : null;
-  return `<div class="vnav"><a class="link" href="#/volumes">‹ Volumes</a>
-    <span class="vstep">${prev != null ? `<a class="btn ghost sm" href="#/volume/${prev}">‹ Vol. ${prev}</a>` : ""}${next != null ? `<a class="btn ghost sm" href="#/volume/${next}">${next ? "Vol. " + next : "Uncollected"} ›</a>` : ""}</span></div>
+  const vt = (D.volumeTitles || {})[vol];
+  const step = `<div class="vnav solo"><span class="vstep">${prev != null ? `<a class="btn ghost sm" href="#/volume/${prev}">‹ Vol. ${prev}</a>` : ""}${next != null ? `<a class="btn ghost sm" href="#/volume/${next}">${next ? "Vol. " + next : "Uncollected"} ›</a>` : ""}</span></div>`;
+  return `<p style="margin:10px 0 0"><a class="link" href="#/volumes">‹ Volumes</a></p>
   <div class="row" style="align-items:flex-start;gap:16px;margin-top:10px">
-    <div class="hero-cover"><div class="cover"><div class="ph"><span class="vn">${vol || "New"}</span><span class="sg">${esc([...new Set(list.map(c => c.saga))].join(" / "))}</span></div>${vol ? volCoverImg(vol) : ""}</div></div>
-    <div class="grow"><h1 style="font-size:40px;margin-top:0">${vol ? "Volume " + vol : "Not collected yet"}</h1>
+    ${vol && volImgMap.get(vol) ? `<button class="photo-btn hero-cover" data-act="zoomVol" data-f="${esc(encodeURIComponent(volImgMap.get(vol)))}" aria-label="View larger cover of volume ${vol}">` : `<div class="hero-cover">`}<div class="cover"><div class="ph"><span class="vn">${vol || "New"}</span><span class="sg">${esc([...new Set(list.map(c => c.saga))].join(" / "))}</span></div>${vol ? volCoverImg(vol) : ""}</div>${vol && volImgMap.get(vol) ? `</button>` : `</div>`}
+    <div class="grow">${vol && vt ? `<div class="muted small">Volume ${vol}</div>` : ""}<h1 style="font-size:${vt ? 30 : 40}px;margin-top:0">${vol ? (vt || "Volume " + vol) : "Not collected yet"}</h1>
       <p class="muted" style="margin:0 0 6px">${esc(arcs.join(", "))}</p>
       <p class="muted small" style="margin:0">Chapters ${list[0].n}–${list[list.length - 1].n}${list[0].date ? ", " + fmtDate(list[0].date) : ""}</p>
       <div class="row" style="margin-top:12px;gap:14px"><div><div class="big" style="font-size:38px">${a.avg == null ? "–" : a.avg.toFixed(2)}</div><div class="muted small">average</div></div>
       <div><div class="big" style="font-size:38px">${a.n}/${a.total}</div><div class="muted small">rated</div></div></div></div>
   </div>
-  <h2>Chapters</h2>
+  <h2 style="margin-bottom:8px">Chapters</h2>
+  ${step}
   <div class="list">${list.map(c => chapterRow(c, { showArc: false })).join("")}</div>
   <h2>Characters in this volume</h2>
   ${castList.length ? `<div class="list">${castList.map(([n, k]) => `<a class="item" href="#/character/${slugify(n)}" style="text-decoration:none;color:inherit">
@@ -435,7 +437,7 @@ function openRate(n) {
   drawSheet();
 }
 function drawSheet() {
-  const c = byN[sheet.n], v = sheet.v, cast = charsOf(c);
+  const c = byN[sheet.n], v = sheet.v;
   const again = !!$(".sheet");
   $("#overlay").innerHTML = `<div class="scrim ${again ? "still" : ""}" data-act="closeSheet"><div class="sheet" role="dialog" aria-modal="true" aria-label="Rate chapter ${c.n}">
     <div class="grab"></div><button class="sheet-x" data-act="closeSheet" aria-label="Close">×</button>
@@ -447,10 +449,8 @@ function drawSheet() {
       <button class="step" data-act="nudge" data-v="0.5" aria-label="Raise by half a point">+</button></div>
     <input type="range" min="1" max="11" step="0.5" value="${v ?? 7}" data-bind="slider" aria-label="Rating" style="accent-color:${v == null ? "var(--gold)" : v >= 11 ? "#c026d3" : (rateVars(v).match(/#[0-9a-f]{6}/) || [])[0]}">
     <div class="quick">${[5, 6, 7, 8, 9, 10, 11].map(q => `<button class="${rateCls(q)}" data-act="setv" data-v="${q}" aria-pressed="${v === q}" ${v === q ? `style="${rateVars(q)}"` : ""}>${q}</button>`).join("")}</div>
-    ${cast.length ? `<div class="chips" style="margin-bottom:16px">${cast.slice(0, 14).map(n => `<span class="chip" style="min-height:28px;padding:3px 9px;font-size:13px">${esc(n)}</span>`).join("")}${cast.length > 14 ? `<span class="chip" style="min-height:28px;padding:3px 9px;font-size:13px">+${cast.length - 14}</span>` : ""}</div>` : ""}
     <div class="actions"><button class="btn ghost" data-act="clearRating">${rt(c) == null ? "Close" : "Clear"}</button>
       <button class="btn gold" data-act="saveRating" ${v == null ? "disabled" : ""}>Save${byN[c.n + 1] ? " and next" : ""}</button></div>
-    <button class="btn ghost block" style="margin-top:8px" data-act="editCh" data-n="${c.n}">Edit chapter details</button>
   </div></div>`;
 }
 function closeSheet() { sheet = null; eform = null; vform = null; $("#overlay").innerHTML = ""; }
@@ -701,6 +701,7 @@ document.addEventListener("click", e => {
     case "insMode": ui.insMode = v; render({ keepScroll: true }); break;
     case "moreCh": ui.limit += ui.pageSize; $("#chlist").innerHTML = chapterListHtml(); break;
     case "moreChar": ui.cLimit += 80; $("#charlist").innerHTML = charListHtml(); break;
+    case "zoomVol": $("#overlay").innerHTML = `<div class="scrim" data-act="closeSheet" style="align-items:center;padding:20px"><img class="zoom" data-act="closeSheet" data-any="1" src="images/volumes/${el.dataset.f}" alt="Volume cover"></div>`; break;
     case "zoomImg": $("#overlay").innerHTML = `<div class="scrim" data-act="closeSheet" style="align-items:center;padding:20px"><img class="zoom" data-act="closeSheet" data-any="1" src="images/characters/${el.dataset.f}" alt="Character photo"></div>`; break;
     case "editCh": openEdit(+el.dataset.n); break;
     case "addCh": openAdd(); break;
