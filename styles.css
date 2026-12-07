@@ -303,3 +303,5 @@ a, a:hover { text-decoration: none; }
 .photo-btn.hero-cover { display: block; padding: 0; background: none; border: 0; border-radius: 0; }
 
 .vstep .nx { margin-left: auto; }
+
+html, body, button, a, input, select, summary, label { touch-action: manipulation; }
