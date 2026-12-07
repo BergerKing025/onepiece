@@ -163,7 +163,7 @@ details.group[open] > summary .group-h { color: var(--ink); }
 @media (min-width: 520px) { .shelf { grid-template-columns: repeat(3, 1fr); } }
 .vol { display: block; width: 100%; }
 .cover {
-  position: relative; aspect-ratio: 2 / 3; border-radius: 6px 10px 10px 6px; overflow: hidden;
+  position: relative; aspect-ratio: 5 / 8; border-radius: 6px 10px 10px 6px; overflow: hidden;
   background: radial-gradient(circle at 50% 50%, var(--dot) 1.1px, transparent 1.6px) 0 0 / 7px 7px, linear-gradient(160deg, #17415a, #0f2233 70%);
   box-shadow: var(--shadow), inset 5px 0 0 rgba(255,255,255,.12);
   color: #e9f1f2;
