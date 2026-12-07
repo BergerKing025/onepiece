@@ -301,3 +301,5 @@ a, a:hover { text-decoration: none; }
 .vnav.solo { margin: 0 0 10px; }
 .vnav.solo .vstep { width: 100%; justify-content: space-between; }
 .photo-btn.hero-cover { display: block; padding: 0; background: none; border: 0; border-radius: 0; }
+
+.vstep .nx { margin-left: auto; }

@@ -189,7 +189,7 @@ function pageVolume(id) {
   const vols = volumeList().map(v => v.vol); const i = vols.indexOf(vol);
   const prev = i > 0 ? vols[i - 1] : null, next = i < vols.length - 1 ? vols[i + 1] : null;
   const vt = (D.volumeTitles || {})[vol];
-  const step = `<div class="vnav solo"><span class="vstep">${prev != null ? `<a class="btn ghost sm" href="#/volume/${prev}">‹ Vol. ${prev}</a>` : ""}${next != null ? `<a class="btn ghost sm" href="#/volume/${next}">${next ? "Vol. " + next : "Uncollected"} ›</a>` : ""}</span></div>`;
+  const step = `<div class="vnav solo"><span class="vstep">${prev != null ? `<a class="btn ghost sm" href="#/volume/${prev}">‹ Vol. ${prev}</a>` : ""}${next != null ? `<a class="btn ghost sm nx" href="#/volume/${next}">${next ? "Vol. " + next : "Uncollected"} ›</a>` : ""}</span></div>`;
   return `<p style="margin:10px 0 0"><a class="link" href="#/volumes">‹ Volumes</a></p>
   <div class="row" style="align-items:flex-start;gap:16px;margin-top:10px">
     ${vol && volImgMap.get(vol) ? `<button class="photo-btn hero-cover" data-act="zoomVol" data-f="${esc(encodeURIComponent(volImgMap.get(vol)))}" aria-label="View larger cover of volume ${vol}">` : `<div class="hero-cover">`}<div class="cover"><div class="ph"><span class="vn">${vol || "New"}</span><span class="sg">${esc([...new Set(list.map(c => c.saga))].join(" / "))}</span></div>${vol ? volCoverImg(vol) : ""}</div>${vol && volImgMap.get(vol) ? `</button>` : `</div>`}
