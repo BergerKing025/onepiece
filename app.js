@@ -380,7 +380,7 @@ function pageCharacter(slug) {
   <div class="row" style="gap:16px;margin-top:10px;align-items:flex-start">
     ${file ? `<button class="photo-btn" data-act="zoomImg" data-f="${esc(encodeURIComponent(file))}" aria-label="View larger photo of ${esc(name)}">${photo}</button>` : photo}
     <div class="grow"><h1 style="margin:0;font-size:40px">${esc(name)}</h1>
-      <div class="ctotal"><span class="v">${list.length}</span><span class="l">chapters, ${pct(list.length, D.chapters.length)}% of the series</span></div>
+      <div class="ctotal"><span class="v">${list.length}</span><span class="u">chapters</span><span class="l">${pct(list.length, D.chapters.length)}% of the series</span></div>
       ${((D.extras || {})[name] || {}).bounty ? `<div class="bounty"><span class="v">฿${D.extras[name].bounty.toLocaleString("en-US")}</span><span class="l">bounty</span></div>` : ""}</div>
   </div>
   <div class="facts">
