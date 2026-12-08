@@ -243,7 +243,7 @@ function filteredChapters() {
   const q = ui.q.trim().toLowerCase();
   const l = D.chapters.filter(c =>
     (!ui.saga || c.saga === ui.saga) && (!ui.arc || c.arc === ui.arc) && (!ui.vol || String(c.vol ?? 0) === ui.vol) && ratingOk(rt(c), ui.rf) &&
-    (!q || String(c.n) === q || c.title.toLowerCase().includes(q) || charsOf(c).some(n => n.toLowerCase().includes(q))));
+    (!q || String(c.n) === q || c.title.toLowerCase().includes(q) || charsOf(c).some(n => nameHit(n, q))));
   if (ui.sort === "high") l.sort((a, b) => (rt(b) ?? -1) - (rt(a) ?? -1) || a.n - b.n);
   else if (ui.sort === "low") l.sort((a, b) => (rt(a) ?? 99) - (rt(b) ?? 99) || a.n - b.n);
   else if (ui.sort === "new") l.reverse();
@@ -300,14 +300,27 @@ function pageChapter(id) {
 }
 
 // --- characters ---
+const normQ = s => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
+function akaOf(name) {
+  const out = new Set((BASE.aka || {})[name] || []);
+  for (const [old, nw] of Object.entries(BASE.renames || {})) if (nw === name) out.add(old);
+  return [...out];
+}
+let akaCache = new Map();
+function nameHit(name, q) {
+  if (!q) return true;
+  let e = akaCache.get(name); if (!e) { e = [name, ...akaOf(name)].map(s => [s.toLowerCase(), normQ(s)]); akaCache.set(name, e); }
+  const nq = normQ(q);
+  return e.some(([l, n]) => l.includes(q) || (nq && n.includes(nq)));
+}
 function charListHtml() {
   const q = ui.cq.trim().toLowerCase();
   const all = D.characters.map(x => ({ ...x, k: (idx.byChar.get(x.name) || []).length })).filter(x => x.k).sort((a, b) => b.k - a.k || a.name.localeCompare(b.name));
-  const l = all.filter(x => !q || x.name.toLowerCase().includes(q));
+  const l = all.filter(x => nameHit(x.name, q));
   if (!l.length) return `<div class="empty">No characters match “${esc(ui.cq)}”.</div>`;
   const shown = l.slice(0, ui.cLimit);
   return `<div class="list">${shown.map(x => `<a class="item" href="#/character/${x.slug}" style="text-decoration:none;color:inherit">
-    ${avatar(x.name)}<span class="grow"><span class="t">${esc(x.name)}</span><span class="m">${x.k} chapters, ${pct(x.k, D.chapters.length)}% of the series</span></span></a>`).join("")}</div>
+    ${avatar(x.name)}<span class="grow"><span class="t">${esc(x.name)}</span>${q && !x.name.toLowerCase().includes(q) ? `<span class="m">Also known as ${esc(akaOf(x.name).find(s => nameHit(s, q)) || "")}</span>` : ""}<span class="m">${x.k} chapters, ${pct(x.k, D.chapters.length)}% of the series</span></span></a>`).join("")}</div>
     ${l.length > shown.length ? `<button class="btn ghost block more" data-act="moreChar">Show more (${l.length - shown.length} left)</button>` : ""}`;
 }
 function pageCharacters() {
@@ -335,8 +348,9 @@ function presenceStrip(list, isMain) {
     <div class="readout">Gray lines mark where each saga begins.</div>`;
 }
 function aboutHtml(name) {
-  const x = (D.extras || {})[name]; if (!x) return "";
-  const rows = [["Status", x.status], ["Age", x.age], ["Birthday", x.birthday], ["From", x.origin],
+  const x = (D.extras || {})[name], ak = akaOf(name); if (!x && !ak.length) return "";
+  if (!x) return `<h2>About</h2><section class="card"><dl class="about"><div><dt>Also known as</dt><dd>${esc(ak.join(", "))}</dd></div></dl></section>`;
+  const rows = [["Also known as", ak.join(", ")], ["Status", x.status], ["Age", x.age], ["Birthday", x.birthday], ["From", x.origin],
     ["Occupation", x.job && x.job.split(";").map(t => t.trim()).filter(Boolean).slice(0, 3).join(", ")]].filter(r => r[1]);
   return `<h2>About</h2><section class="card">${x.bio ? `<p class="bio">${esc(x.bio)}</p>` : ""}
     ${rows.length ? `<dl class="about">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(String(v))}</dd></div>`).join("")}</dl>` : ""}
