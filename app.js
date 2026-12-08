@@ -25,7 +25,7 @@ let BASE, baseN = new Set();
 let ALIASES = {}, IMG = { characters: [], volumes: [] }, charImgMap = new Map(), volImgMap = new Map();
 let EDITS = (() => { const e = store.get(LS_E, null); return e && e.chapters && Array.isArray(e.added) ? e : { chapters: {}, added: [] }; })();
 const ui = { rankBy: "saga", rankAll: false, q: "", saga: "", arc: "", rf: "", vol: "", sort: "n", limit: 120, cq: "", cLimit: 80,
-             vSaga: "", vDone: false, vSort: "vol", insMode: "saga", insN: 15, bestMin: 10, storyBy: "saga", pageSize: 120 };
+             vSaga: "", vDone: false, vSort: "vol", insMode: "saga", charMode: "saga", insN: 15, bestMin: 10, storyBy: "saga", pageSize: 120 };
 let idx = null; // character index, rebuilt when cover-story setting changes
 
 const rt = c => (c.n in R ? R[c.n] : c.rating);
@@ -407,9 +407,10 @@ function pageCharacter(slug) {
   ${aboutHtml(name)}
   ${coverHtml}
   <h2>Across the series</h2><section class="card">${key}${presenceStrip(list, isMain)}</section>
-  <h2>By saga</h2><section class="card">${key}${hbars(sagaRows)}</section>
-  <h2>By arc</h2><section class="card">${key}${arcGroups.map(g => `<div class="sagahead">${esc(g.saga)}</div>${hbars(g.rows)}`).join("")}
-    ${absentArcs ? `<p class="muted small" style="margin:12px 0 0">Not in ${absentArcs} of ${D.arcs.length} arcs.</p>` : ""}</section>
+  <h2>Breakdown</h2><section class="card">${seg("charMode", [["saga", "By saga"], ["arc", "By arc"]], ui.charMode)}
+    <div style="margin-top:12px">${key}${ui.charMode === "arc"
+      ? `${arcGroups.map(g => `<div class="sagahead">${esc(g.saga)}</div>${hbars(g.rows)}`).join("")}${absentArcs ? `<p class="muted small" style="margin:12px 0 0">Not in ${absentArcs} of ${D.arcs.length} arcs.</p>` : ""}`
+      : hbars(sagaRows)}</div></section>
   <h2>Chapters</h2>
   ${arcGroups.map(g => g.rows.map(r => ({ ...r }))).flat().map(r => `<details class="group list" style="margin-bottom:10px"><summary><div class="group-h"><span>${esc(r.label)}</span><span>${r.value} chapters${r.cover ? `, ${r.cover} cover` : ""}</span></div></summary>${byArc.get(r.label).map(c => chapterRow(c, { showArc: false, tag: tagFor(c) })).join("")}</details>`).join("")}`;
 }
@@ -828,6 +829,7 @@ document.addEventListener("click", e => {
     case "vSort": ui.vSort = v; refreshVolumes(); break;
     case "vCols": S.cols = S.cols >= 5 ? 1 : (+S.cols || 3) + 1; store.set(LS_S, S); refreshVolumes(); break;
     case "storyBy": ui.storyBy = v; render({ keepScroll: true }); break;
+    case "charMode": ui.charMode = v; render({ keepScroll: true }); break;
     case "insMode": ui.insMode = v; render({ keepScroll: true }); break;
     case "moreCh": ui.limit += ui.pageSize; $("#chlist").innerHTML = chapterListHtml(); break;
     case "moreChar": ui.cLimit += 80; $("#charlist").innerHTML = charListHtml(); break;
