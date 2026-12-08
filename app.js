@@ -15,7 +15,7 @@ const initials = n => n.split(/[\s.]+/).filter(Boolean).slice(0, 2).map(w => w[0
 const LS_R = "oplog.ratings.v1", LS_S = "oplog.settings.v1";
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { toast("Couldn't save on this device"); } }
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { toast("Couldn't save on this device"); } if (typeof syncTouch === "function") syncTouch(k); }
 };
 
 // ---------- state ----------
@@ -575,6 +575,7 @@ function openSettings() {
     <label class="check"><input type="checkbox" data-bind="cover" ${S.cover ? "checked" : ""}> Count cover-story characters in appearances</label>
     <h2 style="font-size:20px;margin-top:20px">Add or change</h2>
     <div class="actions" style="margin-top:8px;grid-template-columns:1fr 1fr"><button class="btn ghost" data-act="addCh">Add chapter</button><button class="btn ghost" data-act="editVol" data-vol="new">Add volume</button></div>
+    ${syncSection()}
     <h2 style="font-size:20px;margin-top:20px">Back up your ratings and edits</h2>
     <p class="muted small">Ratings and any chapters or details you added are stored on this device. Copy a backup now and then, and paste it back to restore on a new phone.</p>
     <textarea class="field" id="bk" readonly>${esc(json)}</textarea>
@@ -837,6 +838,13 @@ document.addEventListener("click", e => {
       closeSheet(); break; }
     case "cell": $("#cellread").innerHTML = `<b>${esc(el.dataset.name)}</b> in ${esc(el.dataset.col)}: ${el.dataset.k} of ${el.dataset.t} chapters`; break;
     case "copyBk": { const t = $("#bk"); t.select(); (navigator.clipboard?.writeText(t.value) || Promise.reject()).then(() => toast("Backup copied"), () => { document.execCommand("copy"); toast("Backup copied"); }); break; }
+    case "syncOn": {
+      const repo = $("#sy-repo").value.trim().replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, "").replace(/\/$/, ""), token = $("#sy-token").value.trim(), path = ($("#sy-path").value.trim() || "oplog-sync.json").replace(/^\//, "");
+      if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !token) { syncMsg = "Enter the repository as owner/name and paste the token."; syncUi(); break; }
+      SYNC = { repo, token, path }; store.set(LS_Y, SYNC); syncNow(false).then(() => { if (SYNC && SYNC.last) openSettings(); else { const m = syncMsg; SYNC = null; try { localStorage.removeItem(LS_Y); } catch {} syncMsg = m; syncUi(); } });
+      break; }
+    case "syncNow": syncNow(false); break;
+    case "syncOff": if (confirm("Disconnect sync on this device? Your ratings stay here and in the repository.")) { SYNC = null; try { localStorage.removeItem(LS_Y); } catch {} syncMsg = ""; openSettings(); } break;
     case "shareBk": {
       const text = $("#bk").value;
       if (navigator.share) navigator.share({ title: "One Piece Log backup", text }).catch(() => {});
@@ -886,6 +894,115 @@ document.addEventListener("change", e => {
 document.addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.matches && e.target.matches("[data-addin]")) { e.preventDefault(); addChars(e.target.dataset.addin); return; } if (e.key === "Escape" && $("#overlay").innerHTML) closeSheet(); });
 
+
+// ---------- sync across devices (private GitHub repo + token) ----------
+const LS_Y = "oplog.sync.v1", LS_M = "oplog.syncmeta.v1";
+let SYNC = store.get(LS_Y, null);
+let META = store.get(LS_M, null) || { rt: {}, et: 0, st: 0, pr: null };
+let syncing = false, syncTimer = null, syncApplying = false, syncMsg = "", lastPull = 0;
+const metaSave = () => { try { localStorage.setItem(LS_M, JSON.stringify(META)); } catch {} };
+if (!META.pr) { META.pr = { ...R }; metaSave(); }
+function syncTouch(k) {
+  if (syncApplying || k === LS_Y || k === LS_M) return;
+  const now = Date.now();
+  if (k === LS_R) {
+    const prev = META.pr || {};
+    for (const n of new Set([...Object.keys(prev), ...Object.keys(R)])) {
+      const a = n in prev ? prev[n] : undefined, b = n in R ? R[n] : undefined;
+      if (a !== b) META.rt[n] = now;
+    }
+    META.pr = { ...R };
+  } else if (k === LS_E) META.et = now;
+  else if (k === LS_S) META.st = now;
+  else return;
+  metaSave();
+  if (SYNC) { syncMsg = "Waiting to sync…"; syncUi(); clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(true), 2500); }
+}
+const b64e = s => btoa(unescape(encodeURIComponent(s)));
+const b64d = s => decodeURIComponent(escape(atob(s.replace(/\s/g, ""))));
+function syncUi() { const el = $("#syncst"); if (el) el.textContent = syncMsg; }
+function syncApi(path) { return `https://api.github.com/repos/${SYNC.repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}`; }
+async function ghFetch(url, opt = {}) {
+  const r = await fetch(url, { cache: "no-store", ...opt, headers: { Accept: "application/vnd.github+json", Authorization: "Bearer " + SYNC.token, "X-GitHub-Api-Version": "2022-11-28", ...(opt.headers || {}) } });
+  return r;
+}
+function syncErr(r) {
+  if (r.status === 401) return "The token was rejected. Check that it hasn't expired.";
+  if (r.status === 403) return "The token isn't allowed to do that. It needs Contents read and write on this repo.";
+  if (r.status === 404) return "Couldn't find that repository. Check the name and the token's repo access.";
+  return "GitHub returned an error (" + r.status + ").";
+}
+function localSnapshot() {
+  const ratings = {};
+  for (const n of new Set([...Object.keys(META.rt), ...Object.keys(R)])) {
+    const e = { t: META.rt[n] || 0 }; if (n in R) e.v = R[n]; ratings[n] = e;
+  }
+  return { app: "oplog", v: 1, ratings, edits: EDITS, et: META.et || 0, settings: S, st: META.st || 0 };
+}
+function mergeRemote(rem) {
+  let changed = false;
+  syncApplying = true;
+  try {
+    for (const [n, e] of Object.entries(rem.ratings || {})) {
+      const lt = META.rt[n] || 0, rtm = e.t || 0;
+      if (rtm > lt) {
+        if ("v" in e) R[n] = e.v; else delete R[n];
+        META.rt[n] = rtm; changed = true;
+      }
+    }
+    if (changed) { store.set(LS_R, R); META.pr = { ...R }; }
+    if ((rem.et || 0) > (META.et || 0) && rem.edits && rem.edits.chapters && Array.isArray(rem.edits.added)) {
+      EDITS = rem.edits; META.et = rem.et; store.set(LS_E, EDITS); applyEdits(); changed = true;
+    }
+    if ((rem.st || 0) > (META.st || 0) && rem.settings) {
+      S = Object.assign({ cover: true, cols: 3 }, rem.settings); META.st = rem.st; store.set(LS_S, S); buildIndex(); changed = true;
+    }
+  } finally { syncApplying = false; }
+  metaSave();
+  return changed;
+}
+async function syncNow(quiet, tries = 0) {
+  if (!SYNC || syncing) return;
+  syncing = true; syncMsg = "Syncing…"; syncUi();
+  try {
+    const r = await ghFetch(syncApi(SYNC.path) + (SYNC.branch ? "?ref=" + encodeURIComponent(SYNC.branch) : ""));
+    let sha = null, rem = null;
+    if (r.status === 404) { rem = null; }
+    else if (!r.ok) throw new Error(syncErr(r));
+    else { const j = await r.json(); sha = j.sha; try { rem = JSON.parse(b64d(j.content || "")); } catch { throw new Error("The sync file in the repository isn't valid. Delete it there and sync again."); } if (rem.app !== "oplog") throw new Error("That file isn't an app sync file. Pick a different file name."); }
+    const changed = rem ? mergeRemote(rem) : false;
+    const snap = localSnapshot();
+    if (!rem || JSON.stringify(snap) !== JSON.stringify({ ...rem, ratings: rem.ratings || {} })) {
+      const body = { message: "Sync " + new Date().toISOString(), content: b64e(JSON.stringify(snap)), ...(sha ? { sha } : {}), ...(SYNC.branch ? { branch: SYNC.branch } : {}) };
+      const p = await ghFetch(syncApi(SYNC.path), { method: "PUT", body: JSON.stringify(body) });
+      if (p.status === 409 || p.status === 422) { syncing = false; if (tries < 2) return syncNow(quiet, tries + 1); throw new Error("Another device changed the file at the same time. Try again."); }
+      if (!p.ok) throw new Error(syncErr(p));
+    }
+    SYNC.last = Date.now(); store.set(LS_Y, SYNC);
+    syncMsg = "Synced " + new Date(SYNC.last).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    syncUi();
+    if (changed) { render({ keepScroll: true }); if (!quiet) toast("Updated from your other device"); }
+  } catch (e) {
+    syncMsg = (e && e.message && !/fetch|network/i.test(e.message)) ? e.message : "Couldn't reach GitHub. Your changes are saved here and will sync later.";
+    syncUi();
+  } finally { syncing = false; }
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && SYNC && Date.now() - lastPull > 30000) { lastPull = Date.now(); syncNow(true); } });
+function syncSection() {
+  if (SYNC) return `<h2 style="font-size:20px;margin-top:20px">Sync across devices</h2>
+    <p class="muted small">Connected to <b>${esc(SYNC.repo)}</b> (${esc(SYNC.path)}). Ratings, chapter edits and settings sync automatically.</p>
+    <p class="small" id="syncst" role="status">${esc(syncMsg || (SYNC.last ? "Last synced " + new Date(SYNC.last).toLocaleString() : ""))}</p>
+    <div class="actions" style="margin-top:8px"><button class="btn gold" data-act="syncNow">Sync now</button><button class="btn ghost" data-act="syncOff">Disconnect</button></div>`;
+  return `<h2 style="font-size:20px;margin-top:20px">Sync across devices</h2>
+    <p class="muted small">Keep ratings and edits the same on every device using a private GitHub repository you own. Create an empty private repo, then make a fine-grained token limited to that repo with Contents set to read and write. Enter the same details on each device.</p>
+    <input class="field" id="sy-repo" placeholder="owner/repository" autocapitalize="none" autocorrect="off" spellcheck="false">
+    <input class="field" id="sy-token" type="password" placeholder="Access token" autocapitalize="none" autocorrect="off" style="margin-top:8px">
+    <input class="field" id="sy-path" value="oplog-sync.json" autocapitalize="none" autocorrect="off" style="margin-top:8px" aria-label="File name">
+    <p class="muted small" style="margin-top:8px">The token is kept in this browser on this device only.</p>
+    <p class="small" id="syncst" role="status">${esc(syncMsg)}</p>
+    <button class="btn gold block" style="margin-top:8px" data-act="syncOn">Connect and sync</button>`;
+}
+
 // ---------- boot ----------
 Promise.all([fetch("data.json").then(r => r.json()), fetch("images/index.json").then(r => (r.ok ? r.json() : {})).catch(() => ({})), fetch("images/aliases.json").then(r => (r.ok ? r.json() : {})).catch(() => ({}))]).then(([d, ix, al]) => {
   ALIASES = al || {};
@@ -893,6 +1010,7 @@ Promise.all([fetch("data.json").then(r => r.json()), fetch("images/index.json").
   BASE = d; baseN = new Set(d.chapters.map(c => c.n));
   applyEdits(); lastHash = location.hash; render();
   try { navigator.storage?.persist?.(); } catch {}
+  if (SYNC) { lastPull = Date.now(); syncNow(true); }
 }).catch(() => { $("#app").innerHTML = `<div class="empty">Couldn't load data.json. Open this app from its web address instead of a local file.</div>`; });
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();
