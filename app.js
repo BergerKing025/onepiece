@@ -370,11 +370,11 @@ function presenceStrip(list, isMain) {
   const W = bins * 4, H = 56;
   const bars = data.map((d, i) => { const hm = (d[2] / d[4]) * H, hc = (d[3] / d[4]) * H;
     const mid = byN[Math.min(maxN, Math.round((d[0] + d[1]) / 2))] || byN[d[0]], fc = mid ? arcColor(mid.arc) : "var(--sea)";
-    return `<rect x="${i * 4 + .5}" y="${H - hm}" width="3" height="${hm}" rx="1" fill="${fc}"/><rect x="${i * 4 + .5}" y="${H - hm - hc}" width="3" height="${hc}" rx="1" fill="var(--gold)"/>`; }).join("");
+    return `<rect x="${i * 4 + .5}" y="${H - hm}" width="3" height="${hm}" rx="1" fill="${fc}"/><rect x="${i * 4 + .75}" y="${H - hm - hc + .75}" width="2.5" height="${Math.max(0, hc - .75)}" rx="1" fill="${fc}" fill-opacity=".22" stroke="${fc}" stroke-width="1.2" stroke-dasharray="2 2" vector-effect="non-scaling-stroke"/>`; }).join("");
   const lines = bounds.slice(1).map(([n]) => `<line x1="${((n - 1) / BIN) * 4}" x2="${((n - 1) / BIN) * 4}" y1="0" y2="${H + 8}" stroke="var(--line)" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join("");
   return `<div class="strip">
     <svg viewBox="0 0 ${W} ${H + 10}" preserveAspectRatio="none" role="img" aria-label="Appearances across the series">${lines}<line x1="0" x2="${W}" y1="${H + .5}" y2="${H + .5}" stroke="var(--ink2)" stroke-width="1" vector-effect="non-scaling-stroke"/>${bars}</svg></div>
-    <div class="readout">Gray lines mark where each saga begins.</div>`;
+    <div class="readout">Gray lines mark where each saga begins. Dashed outlines are cover stories.</div>`;
 }
 function aboutHtml(name) {
   const x = (D.extras || {})[name], ak = akaOf(name); if (!x && !ak.length) return "";

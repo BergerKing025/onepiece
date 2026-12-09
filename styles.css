@@ -270,7 +270,8 @@ input[type=date].field { min-height: 44px; }
 .track i.cv { background: var(--gold); border-radius: 0 4px 4px 0; }
 .key { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--ink2); margin-bottom: 10px; }
 .key i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; background: var(--sea); }
-.key i.cv { background: var(--gold); }
+.key i { background: var(--ink2); }
+.key i.cv { background: repeating-linear-gradient(135deg, var(--ink2) 0 1px, transparent 1px 3px); box-shadow: inset 0 0 0 1.5px var(--ink2); }
 .tag { display: inline; padding: 1px 7px; margin-right: 6px; border-radius: 6px; background: var(--gold); color: var(--on-gold); font-size: 12px; font-weight: 700; }
 .group-h { gap: 12px; text-align: left; }
 .group-h > span:first-child { min-width: 0; }
@@ -357,3 +358,5 @@ html, body, button, a, input, select, summary, label { touch-action: manipulatio
 .chev-i svg { transition: transform .15s; }
 .sbd[open] .chev-i svg { transform: rotate(180deg); }
 .bd-list { margin: 0; border-top: 1px solid var(--line); background: var(--surface2); padding: 4px 8px 8px; border-radius: 0; }
+
+.track i.cv, .sbd .mini i.cv { background: color-mix(in srgb, var(--bar, var(--c, var(--sea))) 22%, transparent); box-shadow: inset 0 0 0 1.5px var(--bar, var(--c, var(--sea))); background-image: repeating-linear-gradient(135deg, var(--bar, var(--c, var(--sea))) 0 1px, transparent 1px 4px); }
