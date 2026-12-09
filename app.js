@@ -26,6 +26,17 @@ let ALIASES = {}, IMG = { characters: [], volumes: [] }, charImgMap = new Map(),
 let EDITS = (() => { const e = store.get(LS_E, null); return e && e.chapters && Array.isArray(e.added) ? e : { chapters: {}, added: [] }; })();
 const ui = { rankBy: "saga", rankAll: false, q: "", saga: "", arc: "", rf: "", vol: "", sort: "n", limit: 120, cq: "", cLimit: 80,
              vSaga: "", vDone: false, vSort: "vol", insMode: "saga", charMode: "saga", insN: 15, bestMin: 10, storyBy: "saga", pageSize: 120 };
+const LS_U = "oplog.ui.v1", UI_KEYS = ["rankBy", "rankAll", "insMode", "insN", "bestMin", "storyBy", "charMode", "vSaga", "vDone", "vSort"];
+const UIS = store.get(LS_U, {}), OPEN = new Set(Array.isArray(UIS.open) ? UIS.open : []);
+for (const k of UI_KEYS) if (k in UIS) ui[k] = UIS[k];
+ui.openSagas = new Set(Array.isArray(UIS.sagas) ? UIS.sagas : []);
+const dk = key => `data-dk="${esc(key)}" ${OPEN.has(key) ? "open" : ""}`;
+function uiSave() {
+  const o = {}; for (const k of UI_KEYS) o[k] = ui[k];
+  o.sagas = [...ui.openSagas]; o.open = [...OPEN].slice(-300);
+  try { localStorage.setItem(LS_U, JSON.stringify(o)); } catch {}
+}
+document.addEventListener("toggle", e => { const d = e.target; if (d && d.dataset && d.dataset.dk) { d.open ? OPEN.add(d.dataset.dk) : OPEN.delete(d.dataset.dk); uiSave(); } }, true);
 let idx = null; // character index, rebuilt when cover-story setting changes
 
 const rt = c => (c.n in R ? R[c.n] : c.rating);
@@ -385,7 +396,7 @@ function pageCharacter(slug) {
       const others = new Map(); for (const c of l) for (const n of c.coverChars) if (n !== name) others.set(n, (others.get(n) || 0) + 1);
       const w = [...others].sort((x, y) => y[1] - x[1]).slice(0, 5).map(x => x[0]);
       const sg = [...new Set(l.map(c => c.saga))];
-      return `<details class="group list" style="margin-bottom:10px"><summary><div class="group-h"><span>${esc(title)}</span><span style="white-space:nowrap">${l.length} chapter${l.length === 1 ? "" : "s"}</span></div></summary>
+      return `<details class="group list" style="margin-bottom:10px" ${dk(`c:${name}:cover:${title}`)}><summary><div class="group-h"><span>${esc(title)}</span><span style="white-space:nowrap">${l.length} chapter${l.length === 1 ? "" : "s"}</span></div></summary>
         <div class="item" style="min-height:0;display:block"><span class="m">Chapters ${l[0].n} to ${l[l.length - 1].n}, ${esc(sg.join(" / "))}.${w.length ? ` Also featuring ${esc(w.join(", "))}.` : ""}</span></div>
         ${l.map(c => chapterRow(c, { showArc: false, tag: isMain(c) ? "Also in main story" : "" })).join("")}</details>`;
     }).join("")}` : "";
@@ -412,7 +423,7 @@ function pageCharacter(slug) {
       ? `${arcGroups.map(g => `<div class="sagahead">${esc(g.saga)}</div>${hbars(g.rows)}`).join("")}${absentArcs ? `<p class="muted small" style="margin:12px 0 0">Not in ${absentArcs} of ${D.arcs.length} arcs.</p>` : ""}`
       : hbars(sagaRows)}</div></section>
   <h2>Chapters</h2>
-  ${arcGroups.map(g => g.rows.map(r => ({ ...r }))).flat().map(r => `<details class="group list" style="margin-bottom:10px"><summary><div class="group-h"><span>${esc(r.label)}</span><span>${r.value} chapters${r.cover ? `, ${r.cover} cover` : ""}</span></div></summary>${byArc.get(r.label).map(c => chapterRow(c, { showArc: false, tag: tagFor(c) })).join("")}</details>`).join("")}`;
+  ${arcGroups.map(g => g.rows.map(r => ({ ...r }))).flat().map(r => `<details class="group list" style="margin-bottom:10px" ${dk(`c:${name}:arc:${r.label}`)}><summary><div class="group-h"><span>${esc(r.label)}</span><span>${r.value} chapters${r.cover ? `, ${r.cover} cover` : ""}</span></div></summary>${byArc.get(r.label).map(c => chapterRow(c, { showArc: false, tag: tagFor(c) })).join("")}</details>`).join("")}`;
 }
 function bindStrip() {
   const el = $("#strip"); if (!el) return;
@@ -814,6 +825,7 @@ function render({ keepScroll = false } = {}) {
   const cur = location.hash;
   if (keepScroll) window.scrollTo(0, y);
   else window.scrollTo(0, scrollMem[cur] || 0);
+  uiSave();
 }
 window.addEventListener("hashchange", () => { scrollMem[lastHash] = window.__lastY || 0; lastHash = location.hash; closeSheet(); render(); });
 window.addEventListener("scroll", () => { window.__lastY = window.scrollY; }, { passive: true });
