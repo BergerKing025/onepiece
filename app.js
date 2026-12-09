@@ -561,8 +561,8 @@ function pageScope(kind, name, embed = false) {
   <section class="card">${freq.length ? hbars(freq, col) : `<div class="empty">No cast recorded.</div>`}</section>
 
   ${ALL ? "" : `<h2>New characters${debuts.length ? ` (${debuts.length})` : ""}</h2>
-  ${debuts.length ? `<div class="list">${debuts.slice(0, 10).map(([n, l]) => `<a class="item" href="#/character/${slugify(n)}">${avatar(n)}<span class="grow"><span class="t">${esc(n)}</span><span class="m">Debut in chapter ${l[0].n}, ${l.length} ${l.length === 1 ? "appearance" : "appearances"} overall</span></span></a>`).join("")}</div>
-    ${debuts.length > 10 ? `<p class="muted small" style="text-align:center;margin-top:8px">and ${debuts.length - 10} more</p>` : ""}` : `<div class="empty">No debuts here.</div>`}`}
+  ${debuts.length ? `<div class="list">${debuts.slice(0, OPEN.has(`debuts:${kind}:${name}`) ? debuts.length : 10).map(([n, l]) => `<a class="item" href="#/character/${slugify(n)}">${avatar(n)}<span class="grow"><span class="t">${esc(n)}</span><span class="m">Debut in chapter ${l[0].n}, ${l.length} ${l.length === 1 ? "appearance" : "appearances"} overall</span></span></a>`).join("")}</div>
+    ${debuts.length > 10 ? `<button class="btn ghost block" style="margin-top:8px" data-act="debutsMore" data-v="debuts:${esc(kind)}:${esc(name)}">${OPEN.has(`debuts:${kind}:${name}`) ? "Show fewer" : `Show all ${debuts.length}`}</button>` : ""}` : `<div class="empty">No debuts here.</div>`}`}
 
   <h2>Top chapters</h2>
   <div class="list">${top5.length ? top5.map(c => chapterRow(c)).join("") : `<div class="empty">Rate some chapters to see them here.</div>`}</div>
@@ -847,6 +847,7 @@ document.addEventListener("click", e => {
     case "vSort": ui.vSort = v; refreshVolumes(); break;
     case "vCols": S.cols = S.cols >= 5 ? 1 : (+S.cols || 3) + 1; store.set(LS_S, S); refreshVolumes(); break;
     case "sagaToggle": { const o = ui.openSagas || (ui.openSagas = new Set()); o.has(v) ? o.delete(v) : o.add(v); render({ keepScroll: true }); break; }
+    case "debutsMore": OPEN.has(v) ? OPEN.delete(v) : OPEN.add(v); render({ keepScroll: true }); break;
     case "storyBy": ui.storyBy = v; render({ keepScroll: true }); break;
     case "charMode": ui.charMode = v; render({ keepScroll: true }); break;
     case "insMode": ui.insMode = v; render({ keepScroll: true }); break;
