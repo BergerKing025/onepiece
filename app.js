@@ -468,11 +468,16 @@ function storyRow(kind, name, sub) {
     ${a.avg != null ? `<span class="rt ${rateCls(a.avg)}" style="${rateVars(a.avg)}">${a.avg.toFixed(2)}</span>` : `<span class="rt empty">–</span>`}</a>`;
 }
 function pageStory() {
-  const by = ui.storyBy;
-  if (by === "all") return `<div style="margin-top:12px">${seg("storyBy", [["saga", "Sagas"], ["arc", "Arcs"], ["all", "All"]], by)}</div>${pageScope("all", "", true)}`;
-  return `<div style="margin-top:12px">${seg("storyBy", [["saga", "Sagas"], ["arc", "Arcs"], ["all", "All"]], by)}</div>
-  ${by === "saga" ? `<div class="list stories" style="margin-top:12px">${D.sagas.map(sg => storyRow("saga", sg, (n => `${n} ${n === 1 ? "arc" : "arcs"}`)(D.arcs.filter(a => a.saga === sg).length))).join("")}</div>`
-    : D.sagas.map(sg => `<h2 class="sg-h">${dot(sagaColor(sg))}${esc(sg)}</h2><div class="list stories">${D.arcs.filter(a => a.saga === sg).map(a => storyRow("arc", a.name, "")).join("")}</div>`).join("")}`;
+  const open = ui.openSagas || (ui.openSagas = new Set());
+  const seg2 = `<div style="margin-top:12px">${seg("storyBy", [["saga", "Sagas"], ["all", "All"]], ui.storyBy === "all" ? "all" : "saga")}</div>`;
+  if (ui.storyBy === "all") return seg2 + pageScope("all", "", true);
+  return `${seg2}<p class="muted small" style="margin:10px 2px 0">Tap a saga for its page. Tap the arrow to see its arcs.</p>
+  <div class="list stories" style="margin-top:10px">${D.sagas.map(sg => {
+    const arcs = D.arcs.filter(x => x.saga === sg), isOpen = open.has(sg);
+    return `<div class="sgb"><div class="sg-row">${storyRow("saga", sg, `${arcs.length} ${arcs.length === 1 ? "arc" : "arcs"}`)}
+      <button class="chev" data-act="sagaToggle" data-v="${esc(sg)}" aria-expanded="${isOpen}" aria-label="${isOpen ? "Hide" : "Show"} arcs in ${esc(sg)}"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button></div>
+      ${isOpen ? `<div class="subarcs">${arcs.map(x => storyRow("arc", x.name, "")).join("")}</div>` : ""}</div>`;
+  }).join("")}</div>`;
 }
 function ratingGraph(list, showLegend) {
   const n = list.length, avgv = avg(list).avg;
@@ -829,6 +834,7 @@ document.addEventListener("click", e => {
     case "vDone": ui.vDone = v === "1"; refreshVolumes(); break;
     case "vSort": ui.vSort = v; refreshVolumes(); break;
     case "vCols": S.cols = S.cols >= 5 ? 1 : (+S.cols || 3) + 1; store.set(LS_S, S); refreshVolumes(); break;
+    case "sagaToggle": { const o = ui.openSagas || (ui.openSagas = new Set()); o.has(v) ? o.delete(v) : o.add(v); render({ keepScroll: true }); break; }
     case "storyBy": ui.storyBy = v; render({ keepScroll: true }); break;
     case "charMode": ui.charMode = v; render({ keepScroll: true }); break;
     case "insMode": ui.insMode = v; render({ keepScroll: true }); break;

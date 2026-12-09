@@ -335,3 +335,14 @@ a.story .mini i { display: block; height: 100%; background: var(--c); }
 .bounty { flex-direction: column; gap: 0; }
 .ctotal .u { font-size: 22px; font-weight: 700; color: var(--ink); line-height: 1; }
 .ctotal .l { flex-basis: 100%; }
+
+.sgb { border-top: 1px solid var(--line); }
+.sgb:first-child { border-top: 0; }
+.sg-row { display: flex; align-items: stretch; }
+.sg-row a.story { flex: 1; min-width: 0; border-top: 0; }
+.chev { flex: none; width: 52px; display: grid; place-items: center; color: var(--ink2); background: none; border: 0; border-left: 1px solid var(--line); }
+.chev svg { transition: transform .15s; }
+.chev[aria-expanded="true"] svg { transform: rotate(180deg); }
+.subarcs { background: var(--surface2); }
+.subarcs a.story { border-top: 1px solid var(--line); padding-left: 24px; border-left-width: 6px; }
+.subarcs a.story .t { font-size: 15px; font-weight: 600; }
