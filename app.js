@@ -119,6 +119,17 @@ function hbars(rows, color) { // rows: [{label, value, total, main?, cover?, hre
       <span class="track">${fill}</span></${tag}>`;
   }).join("")}</div>`;
 }
+// bars where each row opens to its chapters. rows need {l: chapters, dkey}; rowHtml(c) renders one chapter.
+function hbarsOpen(rows, color, rowHtml) {
+  return `<div class="bars bars-d" ${color ? `style="--bar:${color}"` : ""}>${rows.map(r => {
+    const w = v => (r.total ? (v / r.total) * 100 : 0);
+    const fill = r.main != null ? `<i style="width:${w(r.main)}%"></i><i class="cv" style="width:${w(r.cover)}%"></i>` : `<i style="width:${Math.max(w(r.value), r.value ? 1.5 : 0)}%"></i>`;
+    return `<details class="bd" ${dk(r.dkey)}><summary class="b">
+      <span class="top2"><span class="nm">${esc(r.label)}</span><span class="vl">${r.text ?? `${r.value} / ${r.total}${r.cover ? ` (${r.main} main, ${r.cover} cover)` : ""}`}<svg class="bd-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></span>
+      <span class="track">${fill}</span></summary>
+      <div class="list bd-list">${r.l.map(rowHtml).join("")}</div></details>`;
+  }).join("")}</div>`;
+}
 const seg = (name, opts, cur, label = "") => `<div class="seg" role="group"${label ? ` aria-label="${label}"` : ""}>${opts.map(([v, l]) => `<button data-act="${name}" data-v="${v}" aria-pressed="${String(cur) === String(v)}">${l}</button>`).join("")}</div>`;
 
 // ---------- pages ----------
@@ -380,8 +391,9 @@ function pageCharacter(slug) {
   const st = sagaTotals(), at = arcTotals();
   const bySaga = grp(list, c => c.saga), byArc = grp(list, c => c.arc);
   const split = l => (twoTone ? { main: l.filter(isMain).length, cover: l.filter(c => !isMain(c)).length } : {});
-  const sagaRows = D.sagas.map(s => { const l = bySaga.get(s) || []; return { label: s, value: l.length, ...split(l), total: st.get(s).length, href: `#/chapters?saga=${encodeURIComponent(s)}` }; });
-  const arcGroups = D.sagas.map(s => ({ saga: s, rows: D.arcs.filter(x => x.saga === s && byArc.has(x.name)).map(x => { const l = byArc.get(x.name); return { label: x.name, value: l.length, ...split(l), total: at.get(x.name).length }; }) })).filter(g => g.rows.length);
+  const sagaRows = D.sagas.map(s => { const l = bySaga.get(s) || []; return { label: s, value: l.length, ...split(l), total: st.get(s).length, l, dkey: `c:${name}:saga:${s}` }; });
+  const arcGroups = D.sagas.map(s => ({ saga: s, rows: D.arcs.filter(x => x.saga === s && byArc.has(x.name)).map(x => { const l = byArc.get(x.name); return { label: x.name, value: l.length, ...split(l), total: at.get(x.name).length, l, dkey: `c:${name}:arc:${x.name}` }; }) })).filter(g => g.rows.length);
+  const rowC = c => chapterRow(c, { showArc: false, tag: tagFor(c) });
   const absentArcs = D.arcs.filter(x => !byArc.has(x.name)).length;
   const diff = a.avg != null && all.avg != null ? a.avg - all.avg : null;
   const stories = [...grp(coverAll, c => c.cover || "Untitled cover story")];
@@ -418,12 +430,10 @@ function pageCharacter(slug) {
   ${aboutHtml(name)}
   ${coverHtml}
   <h2>Across the series</h2><section class="card">${key}${presenceStrip(list, isMain)}</section>
-  <h2>Breakdown</h2><section class="card">${seg("charMode", [["saga", "By saga"], ["arc", "By arc"]], ui.charMode)}
+  <h2>Breakdown by chapter</h2><section class="card">${seg("charMode", [["saga", "By saga"], ["arc", "By arc"]], ui.charMode)}
     <div style="margin-top:12px">${key}${ui.charMode === "arc"
-      ? `${arcGroups.map(g => `<div class="sagahead">${esc(g.saga)}</div>${hbars(g.rows)}`).join("")}${absentArcs ? `<p class="muted small" style="margin:12px 0 0">Not in ${absentArcs} of ${D.arcs.length} arcs.</p>` : ""}`
-      : hbars(sagaRows)}</div></section>
-  <h2>Chapters</h2>
-  ${arcGroups.map(g => g.rows.map(r => ({ ...r }))).flat().map(r => `<details class="group list" style="margin-bottom:10px" ${dk(`c:${name}:arc:${r.label}`)}><summary><div class="group-h"><span>${esc(r.label)}</span><span>${r.value} chapters${r.cover ? `, ${r.cover} cover` : ""}</span></div></summary>${byArc.get(r.label).map(c => chapterRow(c, { showArc: false, tag: tagFor(c) })).join("")}</details>`).join("")}`;
+      ? `${arcGroups.map(g => `<div class="sagahead">${esc(g.saga)}</div>${hbarsOpen(g.rows, null, rowC)}`).join("")}${absentArcs ? `<p class="muted small" style="margin:12px 0 0">Not in ${absentArcs} of ${D.arcs.length} arcs.</p>` : ""}`
+      : hbarsOpen(sagaRows.filter(r => r.l.length), null, rowC)}</div></section>`;
 }
 function bindStrip() {
   const el = $("#strip"); if (!el) return;

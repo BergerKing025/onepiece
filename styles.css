@@ -346,3 +346,11 @@ a.story .mini i { display: block; height: 100%; background: var(--c); }
 .subarcs { background: var(--surface2); }
 .subarcs a.story { border-top: 1px solid var(--line); padding-left: 24px; border-left-width: 6px; }
 .subarcs a.story .t { font-size: 15px; font-weight: 600; }
+
+.bd { border-top: 1px solid var(--line); }
+.bd:first-child { border-top: 0; }
+.bd > summary { list-style: none; cursor: pointer; display: block; padding: 8px 0; }
+.bd > summary::-webkit-details-marker { display: none; }
+.bd-chev { margin-left: 8px; vertical-align: -3px; color: var(--ink2); transition: transform .15s; }
+.bd[open] .bd-chev { transform: rotate(180deg); }
+.bd-list { margin: 4px 0 10px; }
