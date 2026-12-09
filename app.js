@@ -397,6 +397,8 @@ function pageCharacter(slug) {
   const arcGroups = D.sagas.map(s => ({ saga: s, rows: D.arcs.filter(x => x.saga === s && byArc.has(x.name)).map(x => { const l = byArc.get(x.name); return { label: x.name, value: l.length, ...split(l), total: at.get(x.name).length, l, color: arcColor(x.name), dkey: `c:${name}:arc:${x.name}` }; }) })).filter(g => g.rows.length);
   const rowC = c => chapterRow(c, { showArc: false, tag: tagFor(c) });
   const absentArcs = D.arcs.filter(x => !byArc.has(x.name)).length;
+  let gap = null;
+  for (let i = 1; i < list.length; i++) { const g = list[i].n - list[i - 1].n - 1; if (g > 0 && (!gap || g > gap.len)) gap = { len: g, from: list[i - 1].n + 1, to: list[i].n - 1 }; }
   const diff = a.avg != null && all.avg != null ? a.avg - all.avg : null;
   const stories = [...grp(coverAll, c => c.cover || "Untitled cover story")];
   const tagFor = c => (!isMain(c) ? `Cover story: ${c.cover || "untitled"}` : S.cover && c.coverChars.includes(name) ? `Also in cover story: ${c.cover || "untitled"}` : "");
@@ -426,6 +428,7 @@ function pageCharacter(slug) {
     <div><div class="v">${mainAll.length}</div><div class="l">in the main story</div></div>
     <div><div class="v">${coverAll.length}</div><div class="l">${coverAll.length ? `in ${stories.length} cover stor${stories.length === 1 ? "y" : "ies"}${S.cover ? "" : ", not counted in the total"}` : "in cover stories"}</div></div>
     <div><div class="v">${list.length ? list[0].n + "–" + list[list.length - 1].n : "–"}</div><div class="l">first to latest chapter</div></div>
+    <div><div class="v">${gap ? gap.len : list.length > 1 ? 0 : "–"}</div><div class="l">${gap ? `longest gap between appearances, chapter${gap.len === 1 ? "" : "s"} ${gap.from === gap.to ? gap.from : `${gap.from} to ${gap.to}`}` : list.length > 1 ? "longest gap, never missed a chapter" : "longest gap, needs two appearances"}</div></div>
     <div><div class="v">${[...bySaga.keys()].length} / ${D.sagas.length}</div><div class="l">sagas appeared in</div></div>
     <div><div class="v">${a.avg == null ? "–" : a.avg.toFixed(2)}</div><div class="l">avg rating of their chapters${diff == null ? "" : ` (${diff >= 0 ? "+" : "−"}${Math.abs(diff).toFixed(2)} vs. all)`}</div></div>
   </div>
