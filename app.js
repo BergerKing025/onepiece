@@ -119,14 +119,15 @@ function hbars(rows, color) { // rows: [{label, value, total, main?, cover?, hre
       <span class="track">${fill}</span></${tag}>`;
   }).join("")}</div>`;
 }
-// bars where each row opens to its chapters. rows need {l: chapters, dkey}; rowHtml(c) renders one chapter.
-function hbarsOpen(rows, color, rowHtml) {
-  return `<div class="bars bars-d" ${color ? `style="--bar:${color}"` : ""}>${rows.map(r => {
-    const w = v => (r.total ? (v / r.total) * 100 : 0);
+// Sagas-tab style rows that open to a list of chapters. rows need {label, value, total, l, color, dkey, main?, cover?}.
+function storyOpen(rows, rowHtml) {
+  return `<div class="list stories">${rows.map(r => {
+    const w = v => (r.total ? (v / r.total) * 100 : 0), a = avg(r.l);
     const fill = r.main != null ? `<i style="width:${w(r.main)}%"></i><i class="cv" style="width:${w(r.cover)}%"></i>` : `<i style="width:${Math.max(w(r.value), r.value ? 1.5 : 0)}%"></i>`;
-    return `<details class="bd" ${r.color ? `style="--bar:${r.color}"` : ""} ${dk(r.dkey)}><summary class="b">
-      <span class="top2"><span class="nm">${esc(r.label)}</span><span class="vl">${r.text ?? `${r.value} / ${r.total}${r.cover ? ` (${r.main} main, ${r.cover} cover)` : ""}`}<svg class="bd-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></span>
-      <span class="track">${fill}</span></summary>
+    return `<details class="sbd" style="--c:${r.color}" ${dk(r.dkey)}><summary class="story" style="--c:${r.color}"><span class="grow"><span class="t">${esc(r.label)}</span>
+      <span class="m">${r.value} of ${r.total} chapters${r.cover ? `, ${r.cover} cover` : ""}</span><span class="mini">${fill}</span></span>
+      ${a.avg != null ? `<span class="rt ${rateCls(a.avg)}" style="${rateVars(a.avg)}">${a.avg.toFixed(2)}</span>` : ""}
+      <span class="chev-i" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></summary>
       <div class="list bd-list">${r.l.map(rowHtml).join("")}</div></details>`;
   }).join("")}</div>`;
 }
@@ -433,8 +434,8 @@ function pageCharacter(slug) {
   <h2>Across the series</h2><section class="card">${key}${presenceStrip(list, isMain)}</section>
   <h2>Breakdown by chapter</h2><section class="card">${seg("charMode", [["saga", "By saga"], ["arc", "By arc"]], ui.charMode)}
     <div style="margin-top:12px">${key}${ui.charMode === "arc"
-      ? `${arcGroups.map(g => `<div class="sagahead">${esc(g.saga)}</div>${hbarsOpen(g.rows, null, rowC)}`).join("")}${absentArcs ? `<p class="muted small" style="margin:12px 0 0">Not in ${absentArcs} of ${D.arcs.length} arcs.</p>` : ""}`
-      : hbarsOpen(sagaRows.filter(r => r.l.length), null, rowC)}</div></section>`;
+      ? `${arcGroups.map(g => `<div class="sagahead">${esc(g.saga)}</div>${storyOpen(g.rows, rowC)}`).join("")}${absentArcs ? `<p class="muted small" style="margin:12px 0 0">Not in ${absentArcs} of ${D.arcs.length} arcs.</p>` : ""}`
+      : storyOpen(sagaRows.filter(r => r.l.length), rowC)}</div></section>`;
 }
 function bindStrip() {
   const el = $("#strip"); if (!el) return;
