@@ -124,7 +124,7 @@ function hbarsOpen(rows, color, rowHtml) {
   return `<div class="bars bars-d" ${color ? `style="--bar:${color}"` : ""}>${rows.map(r => {
     const w = v => (r.total ? (v / r.total) * 100 : 0);
     const fill = r.main != null ? `<i style="width:${w(r.main)}%"></i><i class="cv" style="width:${w(r.cover)}%"></i>` : `<i style="width:${Math.max(w(r.value), r.value ? 1.5 : 0)}%"></i>`;
-    return `<details class="bd" ${dk(r.dkey)}><summary class="b">
+    return `<details class="bd" ${r.color ? `style="--bar:${r.color}"` : ""} ${dk(r.dkey)}><summary class="b">
       <span class="top2"><span class="nm">${esc(r.label)}</span><span class="vl">${r.text ?? `${r.value} / ${r.total}${r.cover ? ` (${r.main} main, ${r.cover} cover)` : ""}`}<svg class="bd-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></span>
       <span class="track">${fill}</span></summary>
       <div class="list bd-list">${r.l.map(rowHtml).join("")}</div></details>`;
@@ -363,7 +363,8 @@ function presenceStrip(list, isMain) {
   for (const c of D.chapters) { if (c.saga !== prev) { bounds.push([c.n, c.saga]); prev = c.saga; } }
   const W = bins * 4, H = 56;
   const bars = data.map((d, i) => { const hm = (d[2] / d[4]) * H, hc = (d[3] / d[4]) * H;
-    return `<rect x="${i * 4 + .5}" y="${H - hm}" width="3" height="${hm}" rx="1" fill="var(--sea)"/><rect x="${i * 4 + .5}" y="${H - hm - hc}" width="3" height="${hc}" rx="1" fill="var(--gold)"/>`; }).join("");
+    const mid = byN[Math.min(maxN, Math.round((d[0] + d[1]) / 2))] || byN[d[0]], fc = mid ? arcColor(mid.arc) : "var(--sea)";
+    return `<rect x="${i * 4 + .5}" y="${H - hm}" width="3" height="${hm}" rx="1" fill="${fc}"/><rect x="${i * 4 + .5}" y="${H - hm - hc}" width="3" height="${hc}" rx="1" fill="var(--gold)"/>`; }).join("");
   const lines = bounds.slice(1).map(([n]) => `<line x1="${((n - 1) / BIN) * 4}" x2="${((n - 1) / BIN) * 4}" y1="0" y2="${H + 8}" stroke="var(--line)" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join("");
   return `<div class="strip">
     <svg viewBox="0 0 ${W} ${H + 10}" preserveAspectRatio="none" role="img" aria-label="Appearances across the series">${lines}<line x1="0" x2="${W}" y1="${H + .5}" y2="${H + .5}" stroke="var(--ink2)" stroke-width="1" vector-effect="non-scaling-stroke"/>${bars}</svg></div>
@@ -391,8 +392,8 @@ function pageCharacter(slug) {
   const st = sagaTotals(), at = arcTotals();
   const bySaga = grp(list, c => c.saga), byArc = grp(list, c => c.arc);
   const split = l => (twoTone ? { main: l.filter(isMain).length, cover: l.filter(c => !isMain(c)).length } : {});
-  const sagaRows = D.sagas.map(s => { const l = bySaga.get(s) || []; return { label: s, value: l.length, ...split(l), total: st.get(s).length, l, dkey: `c:${name}:saga:${s}` }; });
-  const arcGroups = D.sagas.map(s => ({ saga: s, rows: D.arcs.filter(x => x.saga === s && byArc.has(x.name)).map(x => { const l = byArc.get(x.name); return { label: x.name, value: l.length, ...split(l), total: at.get(x.name).length, l, dkey: `c:${name}:arc:${x.name}` }; }) })).filter(g => g.rows.length);
+  const sagaRows = D.sagas.map(s => { const l = bySaga.get(s) || []; return { label: s, value: l.length, ...split(l), total: st.get(s).length, l, color: sagaColor(s), dkey: `c:${name}:saga:${s}` }; });
+  const arcGroups = D.sagas.map(s => ({ saga: s, rows: D.arcs.filter(x => x.saga === s && byArc.has(x.name)).map(x => { const l = byArc.get(x.name); return { label: x.name, value: l.length, ...split(l), total: at.get(x.name).length, l, color: arcColor(x.name), dkey: `c:${name}:arc:${x.name}` }; }) })).filter(g => g.rows.length);
   const rowC = c => chapterRow(c, { showArc: false, tag: tagFor(c) });
   const absentArcs = D.arcs.filter(x => !byArc.has(x.name)).length;
   const diff = a.avg != null && all.avg != null ? a.avg - all.avg : null;
