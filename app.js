@@ -232,6 +232,7 @@ function pageVolume(id) {
   const arcs = [...new Set(list.map(c => c.arc))];
   const cast = new Map();
   for (const c of list) for (const n of charsOf(c)) cast.set(n, (cast.get(n) || 0) + 1);
+  const volNs = new Set(list.map(c => c.n));
   const castList = [...cast].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]));
   const vols = volumeList().map(v => v.vol); const i = vols.indexOf(vol);
   const prev = i > 0 ? vols[i - 1] : null, next = i < vols.length - 1 ? vols[i + 1] : null;
@@ -250,8 +251,9 @@ function pageVolume(id) {
   ${step}
   <div class="list">${list.map(c => chapterRow(c, { showArc: false })).join("")}</div>
   <h2>Characters in this volume</h2>
-  ${castList.length ? `<div class="list">${castList.map(([n, k]) => `<a class="item" href="#/character/${slugify(n)}" style="text-decoration:none;color:inherit">
-    ${avatar(n)}<span class="grow"><span class="t">${esc(n)}</span><span class="m">${k} ${k === 1 ? "chapter" : "chapters"}</span></span></a>`).join("")}</div>` : '<div class="empty">No cast recorded yet.</div>'}`;
+  ${castList.length ? `<div class="list">${castList.map(([n, k]) => { const f = (idx.byChar.get(n) || [])[0], db = f && volNs.has(f.n);
+    return `<a class="item ${db ? "is-debut" : ""}" href="#/character/${slugify(n)}" style="text-decoration:none;color:inherit">
+    ${avatar(n)}<span class="grow"><span class="t">${esc(n)}</span><span class="m">${k} ${k === 1 ? "chapter" : "chapters"}${db ? `, debut in chapter ${f.n}` : ""}</span></span>${db ? `<span class="debut">Debut</span>` : ""}</a>`; }).join("")}</div>` : '<div class="empty">No cast recorded yet.</div>'}`;
 }
 
 // --- chapters ---
