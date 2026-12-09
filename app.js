@@ -440,8 +440,6 @@ function insightsHtml() {
         style="background:color-mix(in srgb, var(--sea) ${Math.round(p * 100)}%, var(--surface2));color:${p > .5 ? "var(--on-sea)" : "var(--ink)"}">${!byArcMode && k ? Math.round(p * 100) : ""}</button></td>`;
     }).join("")}</tr>`;
   }).join("");
-  const freq = [...idx.byChar].sort((a, b) => b[1].length - a[1].length).slice(0, 12)
-    .map(([n, l]) => ({ label: n, value: l.length, total: D.chapters.length, text: `${l.length} chapters (${pct(l.length, D.chapters.length)}%)`, href: `#/character/${slugify(n)}` }));
   const best = [...idx.byChar].map(([name, list]) => ({ name, ...avg(list) })).filter(x => x.n >= ui.bestMin).sort((a, b) => b.avg - a.avg).slice(0, 10);
 
   return `<h2>Who appears where</h2>
@@ -453,9 +451,6 @@ function insightsHtml() {
     <div class="legend"><span>Absent</span><span class="ramp"></span><span>In every chapter</span></div>
   </section>
 
-  <h2>Most frequent characters</h2>
-  <section class="card">${hbars(freq)}</section>
-
   <h2>Characters in your best chapters</h2>
   <div class="filters" style="margin-top:0"><select class="field full" data-bind="bestMin" aria-label="Minimum rated chapters">${[5, 10, 20, 40].map(n => `<option value="${n}" ${ui.bestMin === n ? "selected" : ""}>At least ${n} rated chapters</option>`).join("")}</select></div>
   <div class="list" style="margin-top:10px;padding-top:6px"><div class="axis"><span>4</span><span>6</span><span>8</span><span>10</span></div>
@@ -463,7 +458,7 @@ function insightsHtml() {
 }
 
 // --- sagas and arcs ---
-const scopeList = (kind, name) => D.chapters.filter(c => (kind === "saga" ? c.saga : c.arc) === name);
+const scopeList = (kind, name) => kind === "all" ? D.chapters : D.chapters.filter(c => (kind === "saga" ? c.saga : c.arc) === name);
 const rng = l => `chapters ${l[0].n} to ${l[l.length - 1].n}`;
 function storyRow(kind, name, sub) {
   const l = scopeList(kind, name), a = avg(l), col = kind === "saga" ? sagaColor(name) : arcColor(name);
@@ -474,7 +469,8 @@ function storyRow(kind, name, sub) {
 }
 function pageStory() {
   const by = ui.storyBy;
-  return `<div style="margin-top:12px">${seg("storyBy", [["saga", "Sagas"], ["arc", "Arcs"]], by)}</div>
+  if (by === "all") return `<div style="margin-top:12px">${seg("storyBy", [["saga", "Sagas"], ["arc", "Arcs"], ["all", "All"]], by)}</div>${pageScope("all", "", true)}`;
+  return `<div style="margin-top:12px">${seg("storyBy", [["saga", "Sagas"], ["arc", "Arcs"], ["all", "All"]], by)}</div>
   ${by === "saga" ? `<div class="list stories" style="margin-top:12px">${D.sagas.map(sg => storyRow("saga", sg, (n => `${n} ${n === 1 ? "arc" : "arcs"}`)(D.arcs.filter(a => a.saga === sg).length))).join("")}</div>`
     : D.sagas.map(sg => `<h2 class="sg-h">${dot(sagaColor(sg))}${esc(sg)}</h2><div class="list stories">${D.arcs.filter(a => a.saga === sg).map(a => storyRow("arc", a.name, "")).join("")}</div>`).join("")}`;
 }
@@ -495,10 +491,11 @@ function ratingGraph(list, showLegend) {
     ${showLegend && arcs.length > 1 ? `<div class="legend-arcs">${arcs.map(a => `<a href="#/arc/${encodeURIComponent(a)}">${dot(arcColor(a))}${esc(a)}</a>`).join("")}</div>` : ""}
     <p class="muted small" style="margin:8px 0 0">Each bar is one chapter. Gray ticks are unrated. The dashed line is your average.</p></section>`;
 }
-function pageScope(kind, name) {
+function pageScope(kind, name, embed = false) {
+  const ALL = kind === "all";
   const list = scopeList(kind, name);
   if (!list.length) return `<div class="empty">Not found.</div>`;
-  const col = kind === "saga" ? sagaColor(name) : arcColor(name);
+  const col = ALL ? "var(--sea)" : kind === "saga" ? sagaColor(name) : arcColor(name);
   const order = kind === "saga" ? D.sagas : D.arcs.map(a => a.name), i = order.indexOf(name);
   const prev = order[i - 1], next = order[i + 1];
   const a = avg(list), rated = list.filter(c => rt(c) != null);
@@ -506,7 +503,7 @@ function pageScope(kind, name) {
   const median = rs.length ? (rs.length % 2 ? rs[(rs.length - 1) / 2] : (rs[rs.length / 2 - 1] + rs[rs.length / 2]) / 2) : null;
   const hi = rated.length ? rated.reduce((m, c) => (rt(c) > rt(m) ? c : m)) : null, lo = rated.length ? rated.reduce((m, c) => (rt(c) < rt(m) ? c : m)) : null;
   const vols = list.map(c => c.vol).filter(Boolean), v0 = vols.length ? Math.min(...vols) : null, v1 = vols.length ? Math.max(...vols) : null;
-  const sagaName = list[0].saga, arcs = D.arcs.filter(x => x.saga === name);
+  const sagaName = list[0].saga, arcs = ALL ? [] : D.arcs.filter(x => x.saga === name);
   const tile = (v, l, style = "") => `<div class="tile"><div class="v" ${style ? `style="${style}"` : ""}>${v}</div><div class="l">${l}</div></div>`;
   const bins = []; const lowB = Math.min(3.5, rs.length ? Math.floor(rs[0] * 2) / 2 : 3.5); for (let v = lowB; v <= 11; v += .5) bins.push(v);
   const counts = bins.map(b => rated.filter(c => rt(c) === b).length), maxC = Math.max(...counts, 1);
@@ -516,11 +513,14 @@ function pageScope(kind, name) {
   const first = list[0].n, last = list[list.length - 1].n;
   const debuts = [...idx.byChar].filter(([, l]) => l[0].n >= first && l[0].n <= last).sort((x, y) => x[1][0].n - y[1][0].n);
   const top5 = [...rated].sort((x, y) => rt(y) - rt(x) || x.n - y.n).slice(0, 5);
-  return `<div class="vnav"><a class="link" href="#/story" data-story="${kind}">‹ ${kind === "saga" ? "Sagas" : "Arcs"}</a>
-    <span class="vstep">${prev ? `<a class="btn ghost sm" href="#/${kind}/${encodeURIComponent(prev)}">‹ ${esc(prev)}</a>` : ""}${next ? `<a class="btn ghost sm" href="#/${kind}/${encodeURIComponent(next)}">${esc(next)} ›</a>` : ""}</span></div>
-  <div class="scope-head" style="--c:${col}"><p class="muted small" style="margin:0">${kind === "saga" ? "Saga" : `Arc in the <a class="link" href="#/saga/${encodeURIComponent(sagaName)}">${esc(sagaName)}</a> saga`}</p>
+  const headHtml = ALL ? `<div class="scope-head" style="--c:${col}"><p class="muted small" style="margin:0">Every chapter</p>
+    <h1 style="margin:2px 0 4px;font-size:38px">Whole series</h1>
+    <p class="muted small" style="margin:0">Chapters ${first} to ${last}${v0 ? `, volumes ${v0} to ${v1}` : ""}, ${D.sagas.length} sagas, ${D.arcs.length} arcs</p></div>` : "";
+  return `${ALL ? "" : `<div class="vnav"><a class="link" href="#/story" data-story="${kind}">‹ ${kind === "saga" ? "Sagas" : "Arcs"}</a>
+    <span class="vstep">${prev ? `<a class="btn ghost sm" href="#/${kind}/${encodeURIComponent(prev)}">‹ ${esc(prev)}</a>` : ""}${next ? `<a class="btn ghost sm" href="#/${kind}/${encodeURIComponent(next)}">${esc(next)} ›</a>` : ""}</span></div>`}
+  ${ALL ? headHtml : `<div class="scope-head" style="--c:${col}"><p class="muted small" style="margin:0">${kind === "saga" ? "Saga" : `Arc in the <a class="link" href="#/saga/${encodeURIComponent(sagaName)}">${esc(sagaName)}</a> saga`}</p>
     <h1 style="margin:2px 0 4px;font-size:38px">${esc(name)}</h1>
-    <p class="muted small" style="margin:0">Chapters ${first} to ${last}${v0 ? `, ${v0 === v1 ? "volume " + v0 : `volumes ${v0} to ${v1}`}` : ""}${kind === "saga" ? `, ${arcs.length} ${arcs.length === 1 ? "arc" : "arcs"}` : ""}</p></div>
+    <p class="muted small" style="margin:0">Chapters ${first} to ${last}${v0 ? `, ${v0 === v1 ? "volume " + v0 : `volumes ${v0} to ${v1}`}` : ""}${kind === "saga" ? `, ${arcs.length} ${arcs.length === 1 ? "arc" : "arcs"}` : ""}</p></div>`}
   <div class="tiles">
     ${tile(a.avg == null ? "–" : a.avg.toFixed(2), "average rating", a.avg == null ? "" : `color:${rateVars(a.avg).match(/#[0-9a-f]{6}/)?.[0] || "inherit"}`)}
     ${tile(`${a.n}/${a.total}`, "chapters rated")}
@@ -538,18 +538,19 @@ function pageScope(kind, name) {
   <section class="card"><div class="hist" style="--bar:${col}">${counts.map(c => `<div class="col"><span>${c || ""}</span><i style="height:${(c / maxC) * 78}%"></i></div>`).join("")}</div>
     <div class="hist-x">${bins.map(b => `<span>${Number.isInteger(b) ? b : ""}</span>`).join("")}</div></section>
 
+  ${ALL ? `<h2>Sagas</h2><div class="list stories">${D.sagas.map(sg => storyRow("saga", sg, "")).join("")}</div>` : ""}
   ${kind === "saga" ? `<h2>Arcs</h2><div class="list stories">${arcs.map(x => storyRow("arc", x.name, "")).join("")}</div>` : ""}
 
   <h2>Most frequent characters</h2>
   <section class="card">${freq.length ? hbars(freq, col) : `<div class="empty">No cast recorded.</div>`}</section>
 
-  <h2>New characters${debuts.length ? ` (${debuts.length})` : ""}</h2>
+  ${ALL ? "" : `<h2>New characters${debuts.length ? ` (${debuts.length})` : ""}</h2>
   ${debuts.length ? `<div class="list">${debuts.slice(0, 10).map(([n, l]) => `<a class="item" href="#/character/${slugify(n)}">${avatar(n)}<span class="grow"><span class="t">${esc(n)}</span><span class="m">Debut in chapter ${l[0].n}, ${l.length} ${l.length === 1 ? "appearance" : "appearances"} overall</span></span></a>`).join("")}</div>
-    ${debuts.length > 10 ? `<p class="muted small" style="text-align:center;margin-top:8px">and ${debuts.length - 10} more</p>` : ""}` : `<div class="empty">No debuts here.</div>`}
+    ${debuts.length > 10 ? `<p class="muted small" style="text-align:center;margin-top:8px">and ${debuts.length - 10} more</p>` : ""}` : `<div class="empty">No debuts here.</div>`}`}
 
   <h2>Top chapters</h2>
   <div class="list">${top5.length ? top5.map(c => chapterRow(c)).join("") : `<div class="empty">Rate some chapters to see them here.</div>`}</div>
-  <a class="btn ghost block" style="margin-top:14px" href="#/chapters?${kind}=${encodeURIComponent(name)}">See all ${list.length} chapters</a>`;
+  <a class="btn ghost block" style="margin-top:14px" href="#/chapters${ALL ? "" : `?${kind}=${encodeURIComponent(name)}`}">See all ${list.length} chapters</a>`;
 }
 
 // ---------- overlays ----------
