@@ -711,7 +711,8 @@ function chipEditor(key, label) {
   const list = eform.f[key];
   return `<div class="fld"><span class="flab">${label}</span>
     <div class="chips" style="margin-bottom:8px">${list.map((n, i) => `<button class="chip" data-act="rmChar" data-k="${key}" data-i="${i}" aria-label="Remove ${esc(n)}">${esc(n)} <b>×</b></button>`).join("") || '<span class="muted small">None yet</span>'}</div>
-    <div class="row"><input class="field" list="chars-dl" placeholder="Add a character" data-addin="${key}" enterkeyhint="done" autocomplete="off" autocapitalize="words"><button class="btn ghost" data-act="addChar" data-k="${key}">Add</button></div></div>`;
+    <div class="row"><input class="field" placeholder="Add a character" data-addin="${key}" enterkeyhint="done" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words"><button class="btn ghost" data-act="addChar" data-k="${key}">Add</button></div>
+    <div class="sugs" data-sugs="${key}"></div></div>`;
 }
 function drawEdit() {
   const prevScroll = $(".sheet") ? $(".sheet").scrollTop : 0, redraw = !!$(".sheet");
@@ -734,7 +735,6 @@ function drawEdit() {
     <details class="fld" ${f.cover || f.coverChars.length ? "open" : ""}><summary class="flab" style="cursor:pointer;min-height:36px">Cover story (optional)</summary>
       <input class="field" data-f="cover" value="${esc(f.cover)}" placeholder="Cover story title" aria-label="Cover story title">
       ${chipEditor("coverChars", "Cover story characters")}</details>
-    <datalist id="chars-dl">${D.characters.map(c => `<option value="${esc(c.name)}">`).join("")}</datalist>
     <div class="err" id="ferr" role="alert"></div>
     <div class="actions"><button class="btn ghost" data-act="closeSheet">Cancel</button><button class="btn gold" data-act="saveEdit">${isNew ? "Add chapter" : "Save changes"}</button></div>
     ${!isNew && added ? `<button class="btn ghost block danger" style="margin-top:8px" data-act="delCh">Delete this chapter</button>` : ""}
@@ -882,6 +882,7 @@ document.addEventListener("click", e => {
     case "delCh": deleteEdit(); break;
     case "rmChar": eform.f[el.dataset.k].splice(+el.dataset.i, 1); drawEdit(); break;
     case "addChar": addChars(el.dataset.k); break;
+    case "pickChar": { const inp = $(`[data-addin="${el.dataset.k}"]`); if (inp) { inp.value = el.dataset.v; addChars(el.dataset.k); } break; }
     case "copyCast": { const prev = byN[eform.n - 1]; if (prev) { for (const nm of prev.chars) if (!eform.f.chars.includes(nm)) eform.f.chars.push(nm); drawEdit(); } break; }
     case "saveVol": saveVol(); break;
     case "discardEdits": if (confirm("Remove all chapters you added and all chapter details you changed? Ratings are kept.")) { EDITS = { chapters: {}, added: [] }; saveEdits(); closeSheet(); toast("Chapter edits discarded"); render({ keepScroll: true }); } break;
@@ -928,8 +929,20 @@ document.addEventListener("input", e => {
   else if (k === "cq") { ui.cq = el.value; ui.cLimit = 80; $("#charlist").innerHTML = charListHtml(); }
   else if (k === "slider") { sheet.v = +el.value; const val = $(".dial .val"); val.textContent = sheet.v; val.classList.remove("unset"); const s = $('[data-act="saveRating"]'); s.disabled = false; document.querySelectorAll(".quick button").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.v === sheet.v))); }
 });
+function showSugs(inp) {
+  const key = inp.dataset.addin, box = $(`[data-sugs="${key}"]`); if (!box || !eform) return;
+  const q = inp.value.split(",").pop().trim().toLowerCase(), have = new Set([...eform.f.chars, ...eform.f.coverChars]);
+  if (!q) { box.innerHTML = ""; return; }
+  const l = D.characters.filter(c => !eform.f[key].includes(c.name) && nameHit(c.name, q))
+    .sort((x, y) => (x.name.toLowerCase().startsWith(q) ? 0 : 1) - (y.name.toLowerCase().startsWith(q) ? 0 : 1) || x.name.localeCompare(y.name)).slice(0, 8);
+  const exact = D.characters.some(c => c.name.toLowerCase() === q);
+  box.innerHTML = l.map(c => `<button type="button" class="sug" data-act="pickChar" data-k="${key}" data-v="${esc(c.name)}">${esc(c.name)}</button>`).join("")
+    + (!exact ? `<button type="button" class="sug new" data-act="pickChar" data-k="${key}" data-v="${esc(inp.value.split(",").pop().trim())}">Add “${esc(inp.value.split(",").pop().trim())}” as new</button>` : "");
+}
+document.addEventListener("mousedown", e => { if (e.target.closest && e.target.closest(".sug")) e.preventDefault(); });
 document.addEventListener("input", e => {
   const el = e.target; if (!el.dataset) return;
+  if (el.dataset.addin !== undefined) { showSugs(el); return; }
   if (el.dataset.f && eform) { const k = el.dataset.f; if (k === "n") eform.n = parseInt(el.value, 10); else eform.f[k] = el.value; }
   else if (el.dataset.vf && vform) { vform[el.dataset.vf] = el.value === "" ? NaN : parseInt(el.value, 10); const pv = $("#vprev"); if (pv) pv.textContent = volPreview(); }
 });
