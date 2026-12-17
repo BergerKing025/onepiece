@@ -613,7 +613,15 @@ function drawSheet() {
       <button class="btn gold" data-act="saveRating" ${v == null ? "disabled" : ""}>Save${byN[c.n + 1] ? " and next" : ""}</button></div>
   </div></div>`;
 }
-function closeSheet() { sheet = null; eform = null; vform = null; $("#overlay").innerHTML = ""; }
+// iOS can leave the fixed tab bar floating mid-screen after the keyboard closes; nudge the viewport back.
+function fixViewport() {
+  const ae = document.activeElement;
+  if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+  const y = window.scrollY; window.scrollTo(0, y + 1); window.scrollTo(0, y);
+}
+document.addEventListener("focusout", () => setTimeout(fixViewport, 150));
+if (window.visualViewport) window.visualViewport.addEventListener("resize", () => setTimeout(fixViewport, 150));
+function closeSheet() { sheet = null; eform = null; vform = null; $("#overlay").innerHTML = ""; setTimeout(fixViewport, 150); }
 function saveRating(next) {
   const n = sheet.n; R[n] = sheet.v; store.set(LS_R, R);
   toast(`Chapter ${n} rated ${sheet.v}`);

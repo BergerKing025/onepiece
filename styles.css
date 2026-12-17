@@ -42,7 +42,7 @@ button { cursor: pointer; background: none; border: 0; padding: 0; text-align: l
 .icon-btn svg { width: 22px; height: 22px; }
 
 .tabs {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; transform: translate3d(0, 0, 0);
   padding-bottom: env(safe-area-inset-bottom);
   background: color-mix(in srgb, var(--surface) 92%, transparent);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
