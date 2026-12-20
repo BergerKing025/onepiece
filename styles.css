@@ -33,8 +33,7 @@ button { cursor: pointer; background: none; border: 0; padding: 0; text-align: l
 .top {
   position: sticky; top: 0; z-index: 20;
   padding-top: env(safe-area-inset-top);
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  background: var(--bg);
 }
 .top .wrap { display: flex; align-items: center; justify-content: space-between; height: 48px; }
 .brand { font-stretch: 68%; font-weight: 800; font-size: 20px; letter-spacing: .01em; }
