@@ -732,6 +732,12 @@ function drawEdit() {
   const arcOpts = D.arcs.filter(a => a.saga === f.saga);
   const newArc = e.newArc || e.newSaga || !arcOpts.length;
   const prev = byN[e.n - 1];
+  let pc = null; for (let i = e.n - 1; i >= Math.max(1, e.n - 80); i--) { const c = byN[i]; if (c && (c.cover || c.coverChars.length)) { pc = c; break; } }
+  if (!e.cmode) {
+    if (f.cover || f.coverChars.length) e.cmode = pc && (pc.cover || "") === (f.cover || "") ? "same" : "new";
+    else if (isNew && pc && pc.n === e.n - 1) { e.cmode = "same"; f.cover = pc.cover || ""; f.coverChars = [...pc.coverChars]; }
+    else e.cmode = "none";
+  }
   $("#overlay").innerHTML = `<div class="scrim ${prevScroll || redraw ? "still" : ""}"><div class="sheet" role="dialog" aria-modal="true" aria-label="${isNew ? "Add chapter" : "Edit chapter " + e.n}"><div class="grab"></div><button class="sheet-x" data-act="closeSheet" aria-label="Close">×</button>
     <h2>${isNew ? "Add chapter" : "Edit chapter " + e.n}</h2>
     ${isNew ? `<div class="fld"><label class="flab" for="f-n">Chapter number</label><input class="field" id="f-n" type="number" inputmode="numeric" min="1" data-f="n" value="${e.n}"></div>` : ""}
@@ -744,9 +750,11 @@ function drawEdit() {
     ${newArc ? `<div class="fld"><label class="flab" for="f-narc">New arc name</label><input class="field" id="f-narc" data-f="arc" value="${esc(f.arc)}" autocapitalize="words"></div>` : ""}
     ${chipEditor("chars", "Characters in this chapter")}
     ${prev && prev.chars.length ? `<button class="btn ghost block" style="margin-top:8px;min-height:40px" data-act="copyCast">Copy cast from chapter ${prev.n}</button>` : ""}
-    <details class="fld" ${f.cover || f.coverChars.length ? "open" : ""}><summary class="flab" style="cursor:pointer;min-height:36px">Cover story (optional)</summary>
-      <input class="field" data-f="cover" value="${esc(f.cover)}" placeholder="Cover story title" aria-label="Cover story title">
-      ${chipEditor("coverChars", "Cover story characters")}</details>
+    <div class="fld"><span class="flab">Cover story</span>
+      ${seg("coverMode", [["none", "None"], ...(pc ? [["same", "Same as ch. " + pc.n]] : []), ["new", "New"]], e.cmode)}
+      ${e.cmode === "same" ? `<p class="muted small" style="margin:8px 2px 0">Continues “${esc(pc.cover || "untitled")}” from chapter ${pc.n}.</p>` : ""}
+      ${e.cmode === "new" ? `<input class="field" data-f="cover" value="${esc(f.cover)}" placeholder="Cover story title" aria-label="Cover story title" autocapitalize="words" style="margin-top:8px">` : ""}
+      ${e.cmode !== "none" ? chipEditor("coverChars", "Cover story characters") : ""}</div>
     <div class="err" id="ferr" role="alert"></div>
     <div class="actions"><button class="btn ghost" data-act="closeSheet">Cancel</button><button class="btn gold" data-act="saveEdit">${isNew ? "Add chapter" : "Save changes"}</button></div>
     ${!isNew && added ? `<button class="btn ghost block danger" style="margin-top:8px" data-act="delCh">Delete this chapter</button>` : ""}
@@ -898,6 +906,14 @@ document.addEventListener("click", e => {
     case "rmPhoto": if (confirm("Go back to the original photo for " + el.dataset.n + "?")) removePhoto(el.dataset.n); break;
     case "addChar": addChars(el.dataset.k); break;
     case "pickChar": { const inp = $(`[data-addin="${el.dataset.k}"]`); if (inp) { inp.value = el.dataset.v; addChars(el.dataset.k); } break; }
+    case "coverMode": {
+      const e = eform, f = e.f, v = el.dataset.v; let pc = null;
+      for (let i = e.n - 1; i >= Math.max(1, e.n - 80); i--) { const c = byN[i]; if (c && (c.cover || c.coverChars.length)) { pc = c; break; } }
+      e.cmode = v;
+      if (v === "none") { f.cover = ""; f.coverChars = []; }
+      else if (v === "same" && pc) { f.cover = pc.cover || ""; if (!f.coverChars.length) f.coverChars = [...pc.coverChars]; }
+      else if (v === "new") { if (pc && f.cover === (pc.cover || "")) f.cover = ""; }
+      drawEdit(); break; }
     case "copyCast": { const prev = byN[eform.n - 1]; if (prev) { for (const nm of prev.chars) if (!eform.f.chars.includes(nm)) eform.f.chars.push(nm); drawEdit(); } break; }
     case "saveVol": saveVol(); break;
     case "discardEdits": if (confirm("Remove all chapters you added and all chapter details you changed? Ratings are kept.")) { EDITS = { chapters: {}, added: [] }; saveEdits(); closeSheet(); toast("Chapter edits discarded"); render({ keepScroll: true }); } break;
