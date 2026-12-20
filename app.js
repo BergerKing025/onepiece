@@ -23,6 +23,8 @@ let D, byN = {}, R = store.get(LS_R, {}), S = Object.assign({ cover: true, cols:
 const LS_E = "oplog.edits.v1";
 let BASE, baseN = new Set();
 let ALIASES = {}, IMG = { characters: [], volumes: [] }, charImgMap = new Map(), volImgMap = new Map();
+const LS_P = "oplog.photos.v1";
+let PHOTOS = store.get(LS_P, {});
 let EDITS = (() => { const e = store.get(LS_E, null); return e && e.chapters && Array.isArray(e.added) ? e : { chapters: {}, added: [] }; })();
 const ui = { rankBy: "saga", rankAll: false, q: "", saga: "", arc: "", rf: "", vol: "", sort: "n", limit: 120, cq: "", cLimit: 80,
              vSaga: "", vDone: false, vSort: "vol", insMode: "saga", charMode: "saga", insN: 15, bestMin: 10, storyBy: "saga", pageSize: 120 };
@@ -107,8 +109,8 @@ function volCoverImg(n) {
   const f = volImgMap.get(n) || (IMG.volumes.length ? null : `Volume_${String(n).padStart(3, "0")}.png`);
   return f ? `<img src="images/volumes/${encodeURIComponent(f)}" alt="" loading="lazy" onerror="this.remove()">` : ""; }
 function avatar(name, cls = "") {
-  const f = charImgMap.get(name);
-  return `<span class="avatar ${cls}" aria-hidden="true">${esc(initials(name))}${f ? `<img src="images/characters/${encodeURIComponent(f)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>`;
+  const f = charImgMap.get(name), ph = PHOTOS[name];
+  return `<span class="avatar ${cls}" aria-hidden="true">${esc(initials(name))}${ph ? `<img src="${ph.d}" alt="">` : f ? `<img src="images/characters/${encodeURIComponent(f)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>`;
 }
 function hbars(rows, color) { // rows: [{label, value, total, main?, cover?, href?, text?}]
   return `<div class="bars" ${color ? `style="--bar:${color}"` : ""}>${rows.map(r => {
@@ -408,7 +410,7 @@ function pageCharacter(slug) {
   const stories = [...grp(coverAll, c => c.cover || "Untitled cover story")];
   const tagFor = c => (!isMain(c) ? `Cover story: ${c.cover || "untitled"}` : S.cover && c.coverChars.includes(name) ? `Also in cover story: ${c.cover || "untitled"}` : "");
   const key = twoTone ? `<div class="key"><span><i></i>Main story</span><span><i class="cv"></i>Cover story only</span></div>` : "";
-  const file = charImgMap.get(name);
+  const file = charImgMap.get(name), mine = PHOTOS[name];
   const photo = avatar(name, "xl");
 
   const coverHtml = stories.length ? `<h2>Cover stories</h2>
@@ -424,10 +426,12 @@ function pageCharacter(slug) {
 
   return `<p style="margin:10px 0 0"><a class="link" href="#/characters">Characters</a></p>
   <div class="row" style="gap:16px;margin-top:10px;align-items:flex-start">
-    ${file ? `<button class="photo-btn" data-act="zoomImg" data-f="${esc(encodeURIComponent(file))}" aria-label="View larger photo of ${esc(name)}">${photo}</button>` : photo}
+    ${mine ? `<button class="photo-btn" data-act="zoomImg" data-mine="1" data-n="${esc(name)}" aria-label="View larger photo of ${esc(name)}">${photo}</button>` : file ? `<button class="photo-btn" data-act="zoomImg" data-f="${esc(encodeURIComponent(file))}" aria-label="View larger photo of ${esc(name)}">${photo}</button>` : photo}
     <div class="grow"><h1 style="margin:0;font-size:40px">${esc(name)}</h1>
       <div class="ctotal"><span class="v">${list.length}</span><span class="u">chapters</span><span class="l">${pct(list.length, D.chapters.length)}% of the series</span></div>
-      ${((D.extras || {})[name] || {}).bounty ? `<div class="bounty"><span class="v">฿${D.extras[name].bounty.toLocaleString("en-US")}</span><span class="l">bounty</span></div>` : ""}</div>
+      ${((D.extras || {})[name] || {}).bounty ? `<div class="bounty"><span class="v">฿${D.extras[name].bounty.toLocaleString("en-US")}</span><span class="l">bounty</span></div>` : ""}
+      <div class="photo-actions"><button class="btn ghost sm" data-act="pickPhoto">${mine || file ? "Change photo" : "Add photo"}</button>${mine ? `<button class="btn ghost sm" data-act="rmPhoto" data-n="${esc(name)}">Use original</button>` : ""}
+        <input type="file" accept="image/*" id="photoin" data-photoin="${esc(name)}" hidden></div></div>
   </div>
   <div class="facts">
     <div><div class="v">${mainAll.length}</div><div class="l">in the main story</div></div>
@@ -882,13 +886,16 @@ document.addEventListener("click", e => {
     case "moreCh": ui.limit += ui.pageSize; $("#chlist").innerHTML = chapterListHtml(); break;
     case "moreChar": ui.cLimit += 80; $("#charlist").innerHTML = charListHtml(); break;
     case "zoomVol": $("#overlay").innerHTML = `<div class="scrim" data-act="closeSheet" style="align-items:center;padding:20px"><img class="zoom" data-act="closeSheet" data-any="1" src="images/volumes/${el.dataset.f}" alt="Volume cover"></div>`; break;
-    case "zoomImg": $("#overlay").innerHTML = `<div class="scrim" data-act="closeSheet" style="align-items:center;padding:20px"><img class="zoom" data-act="closeSheet" data-any="1" src="images/characters/${el.dataset.f}" alt="Character photo"></div>`; break;
+    case "zoomImg": $("#overlay").innerHTML = `<div class="scrim" data-act="closeSheet" style="align-items:center;padding:20px"><img class="zoom" data-act="closeSheet" data-any="1" src="${el.dataset.mine ? (PHOTOS[el.dataset.n] || {}).d : "images/characters/" + el.dataset.f}" alt="Character photo"></div>`; break;
     case "editCh": openEdit(+el.dataset.n); break;
     case "addCh": openAdd(); break;
     case "editVol": openVol(el.dataset.vol); break;
     case "saveEdit": saveEdit(); break;
     case "delCh": deleteEdit(); break;
     case "rmChar": eform.f[el.dataset.k].splice(+el.dataset.i, 1); drawEdit(); break;
+    case "pickPhoto": { const inp = $("#photoin"); if (inp) inp.click(); break; }
+    case "savePhoto": savePhoto(); break;
+    case "rmPhoto": if (confirm("Go back to the original photo for " + el.dataset.n + "?")) removePhoto(el.dataset.n); break;
     case "addChar": addChars(el.dataset.k); break;
     case "pickChar": { const inp = $(`[data-addin="${el.dataset.k}"]`); if (inp) { inp.value = el.dataset.v; addChars(el.dataset.k); } break; }
     case "copyCast": { const prev = byN[eform.n - 1]; if (prev) { for (const nm of prev.chars) if (!eform.f.chars.includes(nm)) eform.f.chars.push(nm); drawEdit(); } break; }
@@ -947,6 +954,10 @@ function showSugs(inp) {
   box.innerHTML = l.map(c => `<button type="button" class="sug" data-act="pickChar" data-k="${key}" data-v="${esc(c.name)}">${esc(c.name)}</button>`).join("")
     + (!exact ? `<button type="button" class="sug new" data-act="pickChar" data-k="${key}" data-v="${esc(inp.value.split(",").pop().trim())}">Add “${esc(inp.value.split(",").pop().trim())}” as new</button>` : "");
 }
+document.addEventListener("change", e => {
+  const t = e.target; if (!t.dataset || t.dataset.photoin === undefined) return;
+  const f = t.files && t.files[0]; t.value = ""; if (f) openCrop(t.dataset.photoin, f);
+});
 document.addEventListener("mousedown", e => { if (e.target.closest && e.target.closest(".sug")) e.preventDefault(); });
 document.addEventListener("input", e => {
   const el = e.target; if (!el.dataset) return;
@@ -972,10 +983,84 @@ document.addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.matches && e.target.matches("[data-addin]")) { e.preventDefault(); addChars(e.target.dataset.addin); return; } if (e.key === "Escape" && $("#overlay").innerHTML) closeSheet(); });
 
 
+
+// ---------- custom character photos (pan and zoom crop) ----------
+let crop = null;
+const OUT = 480;
+function openCrop(name, file) {
+  const url = URL.createObjectURL(file), img = new Image();
+  img.onload = () => {
+    $("#overlay").innerHTML = `<div class="scrim" data-act="closeSheet"><div class="sheet" role="dialog" aria-label="Adjust photo">
+      <div class="grab"></div><button class="sheet-x" data-act="closeSheet" aria-label="Close">×</button>
+      <h2 style="margin:6px 0 2px;font-size:26px">Adjust photo</h2>
+      <p class="muted small" style="margin:0">${esc(name)}. Drag to move, pinch or use the slider to zoom. The circle shows how it appears in lists.</p>
+      <div class="crop" id="cropbox"><canvas id="cropc"></canvas><div class="crop-ring"></div></div>
+      <input type="range" id="cropz" min="1" max="4" step="0.01" value="1" aria-label="Zoom" style="width:100%;accent-color:var(--sea)">
+      <div class="actions" style="margin-top:14px"><button class="btn ghost" data-act="closeSheet">Cancel</button><button class="btn gold" data-act="savePhoto">Save photo</button></div></div></div>`;
+    const box = $("#cropbox"), cv = $("#cropc"), V = box.clientWidth, dpr = Math.min(3, window.devicePixelRatio || 1);
+    cv.width = cv.height = Math.round(V * dpr);
+    const min = Math.max(V / img.naturalWidth, V / img.naturalHeight);
+    crop = { name, img, V, dpr, min, s: min, tx: (V - img.naturalWidth * min) / 2, ty: (V - img.naturalHeight * min) / 2, url };
+    cropDraw(); cropBind(box, cv);
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); toast("Couldn't read that image"); };
+  img.src = url;
+}
+function cropClamp() {
+  const c = crop; c.s = Math.min(c.min * 4, Math.max(c.min, c.s));
+  c.tx = Math.min(0, Math.max(c.V - c.img.naturalWidth * c.s, c.tx)); c.ty = Math.min(0, Math.max(c.V - c.img.naturalHeight * c.s, c.ty));
+}
+function cropDraw() {
+  const c = crop, cv = $("#cropc"); if (!c || !cv) return;
+  cropClamp();
+  const g = cv.getContext("2d"); g.setTransform(c.dpr, 0, 0, c.dpr, 0, 0); g.fillStyle = "#000"; g.fillRect(0, 0, c.V, c.V);
+  g.drawImage(c.img, c.tx, c.ty, c.img.naturalWidth * c.s, c.img.naturalHeight * c.s);
+  const z = $("#cropz"); if (z) z.value = c.s / c.min;
+}
+function cropZoom(ns, cx = crop.V / 2, cy = crop.V / 2) {
+  const c = crop, ix = (cx - c.tx) / c.s, iy = (cy - c.ty) / c.s;
+  c.s = ns; c.tx = cx - ix * ns; c.ty = cy - iy * ns; cropDraw();
+}
+function cropBind(box, cv) {
+  const ptrs = new Map(); let lastDist = 0;
+  box.addEventListener("pointerdown", e => { box.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); lastDist = 0; });
+  box.addEventListener("pointermove", e => {
+    if (!ptrs.has(e.pointerId) || !crop) return;
+    const prev = ptrs.get(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+    if (ptrs.size === 1) { crop.tx += e.clientX - prev[0]; crop.ty += e.clientY - prev[1]; cropDraw(); }
+    else if (ptrs.size === 2) {
+      const [p1, p2] = [...ptrs.values()], d = Math.hypot(p1[0] - p2[0], p1[1] - p2[1]), r = box.getBoundingClientRect();
+      if (lastDist) cropZoom(crop.s * d / lastDist, (p1[0] + p2[0]) / 2 - r.left, (p1[1] + p2[1]) / 2 - r.top);
+      lastDist = d;
+    }
+  });
+  const up = e => { ptrs.delete(e.pointerId); lastDist = 0; };
+  box.addEventListener("pointerup", up); box.addEventListener("pointercancel", up);
+  box.addEventListener("wheel", e => { e.preventDefault(); const r = box.getBoundingClientRect(); cropZoom(crop.s * (e.deltaY < 0 ? 1.06 : 0.94), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+  $("#cropz").addEventListener("input", e => cropZoom(crop.min * +e.target.value));
+}
+function savePhoto() {
+  const c = crop; if (!c) return;
+  const out = document.createElement("canvas"); out.width = out.height = OUT;
+  const g = out.getContext("2d"), k = OUT / c.V; g.fillStyle = "#000"; g.fillRect(0, 0, OUT, OUT);
+  g.drawImage(c.img, c.tx * k, c.ty * k, c.img.naturalWidth * c.s * k, c.img.naturalHeight * c.s * k);
+  const prev = PHOTOS[c.name];
+  PHOTOS[c.name] = { d: out.toDataURL("image/jpeg", 0.85) };
+  try { localStorage.setItem(LS_P, JSON.stringify(PHOTOS)); }
+  catch { if (prev) PHOTOS[c.name] = prev; else delete PHOTOS[c.name]; toast("Not enough space to save this photo"); return; }
+  META.pt[c.name] = { t: Date.now() }; metaSave(); syncTouch(LS_P);
+  URL.revokeObjectURL(c.url); const nm = c.name; crop = null; closeSheet(); render({ keepScroll: true }); toast(`Photo updated for ${nm}`);
+}
+function removePhoto(name) {
+  delete PHOTOS[name]; try { localStorage.setItem(LS_P, JSON.stringify(PHOTOS)); } catch {}
+  META.pt[name] = { t: Date.now(), x: 1 }; metaSave(); syncTouch(LS_P); render({ keepScroll: true });
+}
+
 // ---------- sync across devices (private GitHub repo + token) ----------
 const LS_Y = "oplog.sync.v1", LS_M = "oplog.syncmeta.v1";
 let SYNC = store.get(LS_Y, null);
 let META = store.get(LS_M, null) || { rt: {}, et: 0, st: 0, pr: null };
+META.pt = META.pt || {};
 let syncing = false, syncTimer = null, syncApplying = false, syncMsg = "", lastPull = 0;
 const metaSave = () => { try { localStorage.setItem(LS_M, JSON.stringify(META)); } catch {} };
 if (!META.pr) { META.pr = { ...R }; metaSave(); }
@@ -991,7 +1076,7 @@ function syncTouch(k) {
     META.pr = { ...R };
   } else if (k === LS_E) META.et = now;
   else if (k === LS_S) META.st = now;
-  else return;
+  else if (k !== LS_P) return;
   metaSave();
   if (SYNC) { syncMsg = "Waiting to sync…"; syncUi(); clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(true), 2500); }
 }
@@ -1014,7 +1099,8 @@ function localSnapshot() {
   for (const n of new Set([...Object.keys(META.rt), ...Object.keys(R)])) {
     const e = { t: META.rt[n] || 0 }; if (n in R) e.v = R[n]; ratings[n] = e;
   }
-  return { app: "oplog", v: 1, ratings, edits: EDITS, et: META.et || 0, settings: S, st: META.st || 0 };
+  const photos = Object.fromEntries(Object.entries(META.pt).map(([n, e]) => [n, { t: e.t || 0, s: e.s || slugify(n), ...(e.x ? { x: 1 } : {}) }]));
+  return { app: "oplog", v: 1, ratings, edits: EDITS, et: META.et || 0, settings: S, st: META.st || 0, photos };
 }
 function mergeRemote(rem) {
   let changed = false;
@@ -1038,6 +1124,28 @@ function mergeRemote(rem) {
   metaSave();
   return changed;
 }
+async function syncPhotos(rem) {
+  const rp = (rem && rem.photos) || {}; let changed = false;
+  for (const [name, e] of Object.entries(rp)) {
+    if ((e.t || 0) <= ((META.pt[name] || {}).t || 0)) continue;
+    if (e.x) delete PHOTOS[name];
+    else {
+      const r = await ghFetch(syncApi("photos/" + e.s + ".jpg")); if (!r.ok) continue;
+      const j = await r.json(); PHOTOS[name] = { d: "data:image/jpeg;base64," + String(j.content).replace(/\s/g, "") };
+    }
+    META.pt[name] = { t: e.t, s: e.s, ...(e.x ? { x: 1 } : {}) }; changed = true;
+  }
+  for (const [name, e] of Object.entries(META.pt)) {
+    if (e.x || !PHOTOS[name] || (e.t || 0) <= ((rp[name] || {}).t || 0)) continue;
+    const path = "photos/" + slugify(name) + ".jpg", g = await ghFetch(syncApi(path)); let sha;
+    if (g.ok) sha = (await g.json()).sha;
+    const p = await ghFetch(syncApi(path), { method: "PUT", body: JSON.stringify({ message: "Photo: " + name, content: PHOTOS[name].d.split(",")[1], ...(sha ? { sha } : {}) }) });
+    if (!p.ok) throw new Error(syncErr(p));
+    e.s = slugify(name);
+  }
+  if (changed) { try { localStorage.setItem(LS_P, JSON.stringify(PHOTOS)); } catch {} }
+  metaSave(); return changed;
+}
 async function syncNow(quiet, tries = 0) {
   if (!SYNC || syncing) return;
   syncing = true; syncMsg = "Syncing…"; syncUi();
@@ -1047,7 +1155,8 @@ async function syncNow(quiet, tries = 0) {
     if (r.status === 404) { rem = null; }
     else if (!r.ok) throw new Error(syncErr(r));
     else { const j = await r.json(); sha = j.sha; try { rem = JSON.parse(b64d(j.content || "")); } catch { throw new Error("The sync file in the repository isn't valid. Delete it there and sync again."); } if (rem.app !== "oplog") throw new Error("That file isn't an app sync file. Pick a different file name."); }
-    const changed = rem ? mergeRemote(rem) : false;
+    let changed = rem ? mergeRemote(rem) : false;
+    if (await syncPhotos(rem)) changed = true;
     const snap = localSnapshot();
     if (!rem || JSON.stringify(snap) !== JSON.stringify({ ...rem, ratings: rem.ratings || {} })) {
       const body = { message: "Sync " + new Date().toISOString(), content: b64e(JSON.stringify(snap)), ...(sha ? { sha } : {}), ...(SYNC.branch ? { branch: SYNC.branch } : {}) };
