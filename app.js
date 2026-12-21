@@ -241,7 +241,7 @@ function pageVolume(id) {
   const prev = i > 0 ? vols[i - 1] : null, next = i < vols.length - 1 ? vols[i + 1] : null;
   const vt = (D.volumeTitles || {})[vol];
   const step = `<div class="vnav solo"><span class="vstep">${prev != null ? `<a class="btn ghost sm" href="#/volume/${prev}">‹ Vol. ${prev}</a>` : ""}${next != null ? `<a class="btn ghost sm nx" href="#/volume/${next}">${next ? "Vol. " + next : "Uncollected"} ›</a>` : ""}</span></div>`;
-  return `<p style="margin:10px 0 0"><a class="link" href="#/volumes">‹ Volumes</a></p>
+  return `<p style="margin:10px 0 0"><a class="link" href="#/volumes" data-back>‹ Back</a></p>
   <div class="row" style="align-items:flex-start;gap:16px;margin-top:10px">
     ${vol && volImgMap.get(vol) ? `<button class="photo-btn hero-cover" data-act="zoomVol" data-f="${esc(encodeURIComponent(volImgMap.get(vol)))}" aria-label="View larger cover of volume ${vol}">` : `<div class="hero-cover">`}<div class="cover"><div class="ph"><span class="vn">${vol || "New"}</span><span class="sg">${esc([...new Set(list.map(c => c.saga))].join(" / "))}</span></div>${vol ? volCoverImg(vol) : ""}</div>${vol && volImgMap.get(vol) ? `</button>` : `</div>`}
     <div class="grow">${vol && vt ? `<div class="muted small">Volume ${vol}</div>` : ""}<h1 style="font-size:${vt ? 30 : 40}px;margin-top:0">${vol ? (vt || "Volume " + vol) : "Not collected yet"}</h1>
@@ -314,7 +314,7 @@ function pageChapter(id) {
   const debutsFirst = l => [...l.filter(debut), ...l.filter(n => !debut(n))];
   const mainCast = debutsFirst(mainCast0), coverCast = debutsFirst(coverCast0);
   const row = n => `<a class="item ${debut(n) ? "is-debut" : ""}" href="#/character/${slugify(n)}" style="text-decoration:none;color:inherit">${avatar(n)}<span class="grow"><span class="t">${esc(n)}</span><span class="m">${ord(n)}</span></span>${debut(n) ? `<span class="debut">Debut</span>` : ""}</a>`;
-  return `<div class="vnav"><a class="link" href="#/chapters">‹ Chapters</a>
+  return `<div class="vnav"><a class="link" href="#/chapters" data-back>‹ Back</a>
     <span class="vstep">${prev ? `<a class="btn ghost sm" href="#/chapter/${prev.n}">‹ ${prev.n}</a>` : ""}${next ? `<a class="btn ghost sm" href="#/chapter/${next.n}">${next.n} ›</a>` : ""}</span></div>
   <p class="muted small" style="margin:14px 0 0">Chapter ${c.n}${c.vol ? `, <a class="link" href="#/volume/${c.vol}">volume ${c.vol}</a>` : ""}${c.date ? ", " + fmtDate(c.date) : ""}</p>
   <h1 style="font-size:36px;margin:4px 0 6px">${esc(c.title || "Untitled")}</h1>
@@ -424,7 +424,7 @@ function pageCharacter(slug) {
         ${l.map(c => chapterRow(c, { showArc: false, tag: isMain(c) ? "Also in main story" : "" })).join("")}</details>`;
     }).join("")}` : "";
 
-  return `<p style="margin:10px 0 0"><a class="link" href="#/characters">Characters</a></p>
+  return `<p style="margin:10px 0 0"><a class="link" href="#/characters" data-back>‹ Back</a></p>
   <div class="row" style="gap:16px;margin-top:10px;align-items:flex-start">
     ${mine ? `<button class="photo-btn" data-act="zoomImg" data-mine="1" data-n="${esc(name)}" aria-label="View larger photo of ${esc(name)}">${photo}</button>` : file ? `<button class="photo-btn" data-act="zoomImg" data-f="${esc(encodeURIComponent(file))}" aria-label="View larger photo of ${esc(name)}">${photo}</button>` : photo}
     <div class="grow"><h1 style="margin:0;font-size:40px">${esc(name)}</h1>
@@ -556,7 +556,7 @@ function pageScope(kind, name, embed = false) {
   const headHtml = ALL ? `<div class="scope-head" style="--c:${col}"><p class="muted small" style="margin:0">Every chapter</p>
     <h1 style="margin:2px 0 4px;font-size:38px">Whole series</h1>
     <p class="muted small" style="margin:0">Chapters ${first} to ${last}${v0 ? `, volumes ${v0} to ${v1}` : ""}, ${D.sagas.length} sagas, ${D.arcs.length} arcs</p></div>` : "";
-  return `${ALL ? "" : `<div class="vnav"><a class="link" href="#/story" data-story="${kind}">‹ ${kind === "saga" ? "Sagas" : "Arcs"}</a>
+  return `${ALL ? "" : `<div class="vnav"><a class="link" href="#/story" data-story="${kind}" data-back>‹ Back</a>
     <span class="vstep">${prev ? `<a class="btn ghost sm" href="#/${kind}/${encodeURIComponent(prev)}">‹ ${esc(prev)}</a>` : ""}${next ? `<a class="btn ghost sm" href="#/${kind}/${encodeURIComponent(next)}">${esc(next)} ›</a>` : ""}</span></div>`}
   ${ALL ? headHtml : `<div class="scope-head" style="--c:${col}"><p class="muted small" style="margin:0">${kind === "saga" ? "Saga" : `Arc in the <a class="link" href="#/saga/${encodeURIComponent(sagaName)}">${esc(sagaName)}</a> saga`}</p>
     <h1 style="margin:2px 0 4px;font-size:38px">${esc(name)}</h1>
@@ -867,7 +867,12 @@ function render({ keepScroll = false } = {}) {
   else window.scrollTo(0, scrollMem[cur] || 0);
   uiSave();
 }
-window.addEventListener("hashchange", () => { scrollMem[lastHash] = window.__lastY || 0; lastHash = location.hash; closeSheet(); render(); });
+const navStack = [location.hash];
+document.addEventListener("click", e => {
+  const l = e.target.closest && e.target.closest("a[data-back]"); if (!l) return;
+  if (navStack.length > 1) { e.preventDefault(); history.back(); }
+});
+window.addEventListener("hashchange", () => { if (navStack.length > 1 && navStack[navStack.length - 2] === location.hash) navStack.pop(); else navStack.push(location.hash); scrollMem[lastHash] = window.__lastY || 0; lastHash = location.hash; closeSheet(); render(); });
 window.addEventListener("scroll", () => { window.__lastY = window.scrollY; }, { passive: true });
 
 // ---------- events ----------
